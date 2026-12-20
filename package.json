@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --exclude \"**/*.property.test.ts\"",
     "test:property": "vitest run packages/warden/tests/warden.property.test.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "eval:smoke": "tsx packages/shieldbench/src/cli/smoke.ts",
     "db:generate": "npm run db:generate --workspace=@vajra/database",
     "db:migrate": "npm run db:migrate --workspace=@vajra/database",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@testcontainers/postgresql": "^12.2.2",
     "@types/express": "^5.0.6",
     "@types/node": "^22.13.0",
     "@types/pg": "^8.15.0",
@@ -40,6 +42,7 @@
     "fast-check": "^5.0.0",
     "prettier": "^3.6.0",
     "supertest": "^7.2.0",
+    "testcontainers": "^12.2.3",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.76.0",

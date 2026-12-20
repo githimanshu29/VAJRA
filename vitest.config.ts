@@ -19,7 +19,7 @@ export default defineConfig({
     environment: 'node',
     clearMocks: true,
     include: ['apps/*/tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],

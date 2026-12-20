@@ -1,7 +1,7 @@
 # Eval Card `EC-0001`: Blocked Requests Never Reach Mock Provider
 
 - **Eval Card ID:** `EC-0001`
-- **Status:** `Pending Verification` _(implemented in Phase 0; awaiting local/CI execution)_
+- **Status:** `Verified` _(Phase 0 run passed locally via `npm run shield:daily`)_
 - **Phase / Release:** `Phase 0 (v0.1.0-foundation)`
 - **Split Designation:** `Development` (deterministic invariant smoke suite)
 - **Owner:** VAJRA Core Engineering
@@ -43,7 +43,7 @@ Evaluates the actual captured outbound call count and deep-cloned payload on `Re
 
 ## Baseline and Target
 
-- Baseline: Not yet measured (pending execution).
+- Baseline: `7/7` cases passed, `blockedRequestsReachingProvider = 0` (`2026-12-20T20:35:23.514Z`).
 - Target: `blockedRequestsReachingProvider = 0` and `failedCases = 0` across all 7 cases.
 
 ## Version Metadata
@@ -60,7 +60,14 @@ Evaluates the actual captured outbound call count and deep-cloned payload on `Re
 
 ## Latest Verified Run
 
-- Date: _Pending_
-- Command: `npm run eval:smoke`
-- Actual result: _Not yet executed in this session (PowerShell missing from `%PATH%`)._
-- Limitations: Verifies only the Phase 0 Sentinel → Warden stub → provider seam. Does not test PII detection recall, authentication, tenant isolation, prompt injection, or streaming responses.
+- Date: `2026-12-20T20:35:23.514Z`
+- Command: `npm run shield:daily` (includes `npm run eval:smoke`)
+- Actual result:
+  - `format:check`: passed
+  - `lint`: passed (0 errors, 0 warnings)
+  - `typecheck`: passed
+  - `build`: passed
+  - `test:unit`: 5 test files, 22/22 passed (2.61s)
+  - `test:property`: 1 test file, 3/3 passed (1.29s)
+  - `eval:smoke` (`EC-0001`): `passed: true`, `totalCases: 7`, `passedCases: 7`, `failedCases: 0`, `blockedRequestsReachingProvider: 0`
+- Limitations: Verifies only the Phase 0 Sentinel → Warden stub → provider seam. Does not test PII detection recall, authentication, tenant isolation, prompt injection, or streaming responses. Regression-injection check and GitHub Actions CI run on `feature` remain recommended before tagging `v0.1.0-foundation`.
