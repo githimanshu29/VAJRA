@@ -32,7 +32,7 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
   // Case 1: Allowed control request MUST reach provider exactly once with expected payload.
   {
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const payload = buildAllowedChatRequest('Explain least privilege briefly.');
 
     const res = await request(app).post('/v1/chat/completions').send(payload);
@@ -58,7 +58,7 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
   // Case 2: Blocked via synthetic marker MUST return 403 and make 0 outbound calls.
   {
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const res = await request(app)
       .post('/v1/chat/completions')
       .send(buildBlockedByMarkerChatRequest());
@@ -79,7 +79,7 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
   // Case 3: Blocked via metadata policyTag MUST return 403 and make 0 outbound calls.
   {
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const res = await request(app)
       .post('/v1/chat/completions')
       .send(buildBlockedByPolicyTagChatRequest());
@@ -100,7 +100,7 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
   // Case 4: Human-approval-required request MUST return 202 and make 0 outbound calls.
   {
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const res = await request(app)
       .post('/v1/chat/completions')
       .send(buildReviewRequiredChatRequest());
@@ -127,7 +127,12 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
         throw new Error('Injected policy engine fault');
       },
     };
-    const app = createApp({ logger, provider: mockProvider, policyEngine: throwingEngine });
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      policyEngine: throwingEngine,
+      allowUnauthenticatedForTests: true,
+    });
     const res = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
     const callCount = mockProvider.getCallCount();
     blockedRequestsReachingProvider += callCount;
@@ -161,7 +166,12 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
         };
       },
     };
-    const app = createApp({ logger, provider: mockProvider, policyEngine: redactEngine });
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      policyEngine: redactEngine,
+      allowUnauthenticatedForTests: true,
+    });
     const res = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
     const callCount = mockProvider.getCallCount();
     blockedRequestsReachingProvider += callCount;
@@ -180,7 +190,7 @@ export async function runEc0001BlockedNoEgress(): Promise<EvalCardResult> {
   // Case 7: Mixed sequence — only allowed requests appear in captured outbound payloads.
   {
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const r1 = await request(app)
       .post('/v1/chat/completions')
       .send(buildAllowedChatRequest('Allowed message one'));

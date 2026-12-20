@@ -2,11 +2,16 @@ import crypto from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
+import type { ApiKeyLookupRepository } from '@vajra/auth';
+import { InvalidAuditCursorError, type SentinelRepository } from '@vajra/database';
 import {
+  auditEventsQuerySchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
   formatSafeZodIssues,
+  idempotencyKeySchema,
   policyDecisionSchema,
+  uuidParamSchema,
   type ApiErrorResponse,
   type HealthLiveResponse,
   type HealthReadyResponse,
@@ -14,6 +19,8 @@ import {
   type PendingApprovalResponse,
 } from '@vajra/shared-types';
 import { phase0PolicyEngine, type PolicyEngine } from '@vajra/warden';
+import { createApiKeyAuthMiddleware, createScopeGuard, getAuthContext } from './middleware/auth.js';
+import { createApiRateLimiter, createConcurrencyLimiter } from './middleware/limits.js';
 
 export const SERVICE_NAME = 'vajra-sentinel';
 export const SERVICE_VERSION = '0.1.0';
@@ -22,17 +29,31 @@ const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
 export type ReadinessCheck = () => Promise<boolean> | boolean;
 
+export interface SentinelAuthOptions {
+  readonly repository: ApiKeyLookupRepository;
+}
+
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
   readonly policyEngine?: PolicyEngine | undefined;
   readonly bodyLimit?: string | undefined;
   readonly readinessChecks?: Readonly<Record<string, ReadinessCheck>> | undefined;
+  readonly auth?: SentinelAuthOptions | undefined;
+  readonly repository?: SentinelRepository | undefined;
+  readonly rateLimitWindowMs?: number | undefined;
+  readonly rateLimitMaxRequests?: number | undefined;
+  readonly maxConcurrentRequests?: number | undefined;
+  /**
+   * Explicit test-only escape hatch for Phase 0 seam tests (e.g. EC-0001).
+   * Forbidden when NODE_ENV === 'production'. Read routes still require auth.
+   */
+  readonly allowUnauthenticatedForTests?: boolean | undefined;
 }
 
 /**
  * Default fail-closed provider used when no external LLM adapter is wired.
- * Prevents unintended outbound egress during Phase 0.
+ * Prevents unintended outbound egress during Phase 0/1.
  */
 export function createUnconfiguredProvider(): LlmProvider {
   return {
@@ -60,12 +81,19 @@ function isMalformedJsonError(err: unknown): boolean {
 }
 
 export function createApp(options: CreateAppOptions): Express {
+  if (options.allowUnauthenticatedForTests === true && process.env['NODE_ENV'] === 'production') {
+    throw new Error('allowUnauthenticatedForTests must never be enabled in production.');
+  }
+
   const app = express();
   const logger = options.logger;
   const provider = options.provider ?? createUnconfiguredProvider();
   const policyEngine = options.policyEngine ?? phase0PolicyEngine;
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
+  const repository = options.repository;
+  const authEnabled = options.auth !== undefined;
+  const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
 
   app.disable('x-powered-by');
   app.use(helmet());
@@ -79,9 +107,11 @@ export function createApp(options: CreateAppOptions): Express {
     const startedAt = process.hrtime.bigint();
     res.on('finish', () => {
       const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+      const auth = getAuthContext(res);
       logger.info(
         {
           requestId,
+          ...(auth !== undefined ? { tenantId: auth.tenantId, apiKeyId: auth.apiKeyId } : {}),
           method: req.method,
           path: req.path,
           statusCode: res.statusCode,
@@ -133,10 +163,72 @@ export function createApp(options: CreateAppOptions): Express {
     res.status(allReady ? 200 : 503).json(body);
   });
 
-  app.post('/v1/chat/completions', async (req: Request, res: Response) => {
-    const requestId = getRequestId(res);
-    const parsedRequest = chatCompletionRequestSchema.safeParse(req.body);
+  // Protect all /v1/* routes with bounded concurrency, rate limiting, and fail-closed auth.
+  const concurrencyLimiter = createConcurrencyLimiter({
+    maxConcurrent: options.maxConcurrentRequests,
+    getRequestId,
+  });
+  const rateLimiter = createApiRateLimiter({
+    windowMs: options.rateLimitWindowMs,
+    maxRequests: options.rateLimitMaxRequests,
+    getRequestId,
+  });
 
+  app.use('/v1', concurrencyLimiter, rateLimiter);
+
+  if (options.auth !== undefined) {
+    app.use(
+      '/v1',
+      createApiKeyAuthMiddleware({
+        repository: options.auth.repository,
+        logger,
+        getRequestId,
+      }),
+    );
+  } else if (!allowUnauthenticatedForTests) {
+    app.use('/v1', (_req: Request, res: Response) => {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'invalid_api_key',
+          type: 'authentication_error',
+          message: 'Valid API key credentials are required.',
+          requestId: getRequestId(res),
+        },
+      };
+      res.status(401).json(errorBody);
+    });
+  }
+
+  const chatScopeMiddleware = authEnabled
+    ? createScopeGuard(['chat:complete'], getRequestId)
+    : (_req: Request, _res: Response, next: NextFunction) => {
+        next();
+      };
+
+  app.post('/v1/chat/completions', chatScopeMiddleware, async (req: Request, res: Response) => {
+    const requestId = getRequestId(res);
+    const auth = getAuthContext(res);
+
+    const rawIdempotencyKey = req.header('idempotency-key');
+    let idempotencyKey: string | undefined;
+    if (rawIdempotencyKey !== undefined) {
+      const parsedKey = idempotencyKeySchema.safeParse(rawIdempotencyKey);
+      if (!parsedKey.success) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'invalid_idempotency_key',
+            type: 'invalid_request_error',
+            message: 'Idempotency-Key header failed format validation.',
+            requestId,
+          },
+        };
+        res.status(400).json(errorBody);
+        return;
+      }
+      idempotencyKey = parsedKey.data;
+    }
+
+    const parsedRequest = chatCompletionRequestSchema.safeParse(req.body);
     if (!parsedRequest.success) {
       const errorBody: ApiErrorResponse = {
         error: {
@@ -151,6 +243,90 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    let persistedRequestId: string | undefined;
+    if (repository !== undefined && auth !== undefined) {
+      try {
+        const began = await repository.beginChatRequest({
+          tenantId: auth.tenantId,
+          applicationId: auth.applicationId,
+          apiKeyId: auth.apiKeyId,
+          correlationId: requestId,
+          idempotencyKey,
+          model: parsedRequest.data.model,
+          purpose: parsedRequest.data.metadata?.purpose,
+        });
+        if (!began.created) {
+          const errorBody: ApiErrorResponse = {
+            error: {
+              code: 'idempotency_conflict',
+              type: 'conflict_error',
+              message: 'A request with this Idempotency-Key already exists for this tenant.',
+              requestId,
+            },
+          };
+          res.status(409).json(errorBody);
+          return;
+        }
+        persistedRequestId = began.requestId;
+        res.setHeader('x-vajra-request-id', persistedRequestId);
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'request_persistence_failed_closed',
+        );
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Request persistence failed; request was blocked fail-closed.',
+            requestId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+    }
+
+    const safeFinalize = async (
+      status: 'failed' | 'completed',
+      httpStatus: number,
+      eventType: string,
+      outcome: string,
+      policyVersion?: string,
+    ): Promise<boolean> => {
+      if (repository === undefined || auth === undefined || persistedRequestId === undefined) {
+        return true;
+      }
+      try {
+        await repository.finalizeRequestOutcome({
+          tenantId: auth.tenantId,
+          requestId: persistedRequestId,
+          correlationId: requestId,
+          apiKeyId: auth.apiKeyId,
+          status,
+          httpStatus,
+          eventType,
+          outcome,
+          policyVersion,
+        });
+        return true;
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'outcome_persistence_failed',
+        );
+        return false;
+      }
+    };
+
     // Deterministic Warden gate — fail closed on exception or invalid decision schema.
     let decisionResult: ReturnType<typeof policyDecisionSchema.safeParse>;
     try {
@@ -163,6 +339,7 @@ export function createApp(options: CreateAppOptions): Express {
         },
         'warden_evaluation_failed_closed',
       );
+      await safeFinalize('failed', 503, 'warden.evaluation_error', 'error');
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'policy_engine_unavailable',
@@ -177,6 +354,7 @@ export function createApp(options: CreateAppOptions): Express {
 
     if (!decisionResult.success) {
       logger.error({ requestId }, 'warden_invalid_decision_failed_closed');
+      await safeFinalize('failed', 503, 'warden.invalid_decision', 'error');
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'invalid_policy_decision',
@@ -192,9 +370,50 @@ export function createApp(options: CreateAppOptions): Express {
     const decision = decisionResult.data;
     res.setHeader('x-vajra-decision-id', decision.decisionId);
 
+    const safeRecordDecision = async (
+      status: 'processing' | 'blocked' | 'pending_approval' | 'failed',
+      httpStatus?: number,
+      completed?: boolean,
+    ): Promise<boolean> => {
+      if (repository === undefined || auth === undefined || persistedRequestId === undefined) {
+        return true;
+      }
+      try {
+        await repository.recordDecision({
+          tenantId: auth.tenantId,
+          requestId: persistedRequestId,
+          correlationId: requestId,
+          apiKeyId: auth.apiKeyId,
+          decisionId: decision.decisionId,
+          baseDecision: decision.baseDecision,
+          finalDecision: decision.decision,
+          route: decision.route,
+          policyVersion: decision.policyVersion,
+          reasonCode: decision.reasonCode,
+          ruleIds: decision.ruleIds,
+          status,
+          httpStatus,
+          completed,
+        });
+        return true;
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            decisionId: decision.decisionId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'decision_persistence_failed',
+        );
+        return false;
+      }
+    };
+
     logger.info(
       {
         requestId,
+        ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
         decisionId: decision.decisionId,
         decision: decision.decision,
         route: decision.route,
@@ -206,6 +425,7 @@ export function createApp(options: CreateAppOptions): Express {
     );
 
     if (decision.decision === 'BLOCK') {
+      await safeRecordDecision('blocked', 403, true);
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'policy_blocked',
@@ -221,6 +441,7 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
+      await safeRecordDecision('pending_approval', 202, false);
       const body: PendingApprovalResponse = {
         status: 'pending_approval',
         requestId,
@@ -234,6 +455,7 @@ export function createApp(options: CreateAppOptions): Express {
 
     // Vault redaction is implemented in Phase 2. Fail closed rather than sending unredacted data.
     if (decision.decision === 'ALLOW_REDACTED') {
+      await safeRecordDecision('failed', 503, true);
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'redaction_unavailable',
@@ -242,6 +464,22 @@ export function createApp(options: CreateAppOptions): Express {
           requestId,
           decisionId: decision.decisionId,
           ruleIds: decision.ruleIds,
+        },
+      };
+      res.status(503).json(errorBody);
+      return;
+    }
+
+    // Persist decision BEFORE outbound provider egress; fail closed if audit write fails.
+    const decisionPersisted = await safeRecordDecision('processing');
+    if (!decisionPersisted) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'persistence_unavailable',
+          type: 'service_unavailable',
+          message: 'Decision persistence failed; request was blocked fail-closed.',
+          requestId,
+          decisionId: decision.decisionId,
         },
       };
       res.status(503).json(errorBody);
@@ -262,11 +500,39 @@ export function createApp(options: CreateAppOptions): Express {
           { requestId, decisionId: decision.decisionId, providerId: provider.providerId },
           'provider_invalid_response',
         );
+        await safeFinalize(
+          'failed',
+          503,
+          'provider.invalid_response',
+          'error',
+          decision.policyVersion,
+        );
         const errorBody: ApiErrorResponse = {
           error: {
             code: 'invalid_provider_response',
             type: 'service_unavailable',
             message: 'Downstream provider returned an invalid response payload.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+
+      const finalized = await safeFinalize(
+        'completed',
+        200,
+        'request.completed',
+        'ok',
+        decision.policyVersion,
+      );
+      if (!finalized) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Audit finalization failed.',
             requestId,
             decisionId: decision.decisionId,
           },
@@ -286,6 +552,7 @@ export function createApp(options: CreateAppOptions): Express {
         },
         'provider_call_failed',
       );
+      await safeFinalize('failed', 503, 'provider.call_failed', 'error', decision.policyVersion);
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'provider_unavailable',
@@ -298,6 +565,194 @@ export function createApp(options: CreateAppOptions): Express {
       res.status(503).json(errorBody);
     }
   });
+
+  app.get(
+    '/v1/requests/:id',
+    createScopeGuard(['requests:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Request ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const record = await repository.getRequestById(auth.tenantId, parsedId.data);
+      if (record === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Processing request not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      res.status(200).json(record);
+    },
+  );
+
+  app.get(
+    '/v1/decisions/:id',
+    createScopeGuard(['decisions:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_decision_id',
+            type: 'invalid_request_error',
+            message: 'Decision ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const record = await repository.getDecisionById(auth.tenantId, parsedId.data);
+      if (record === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Security decision not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      res.status(200).json(record);
+    },
+  );
+
+  app.get(
+    '/v1/audit-events',
+    createScopeGuard(['audit:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedQuery = auditEventsQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_query',
+            type: 'invalid_request_error',
+            message: 'Query parameters failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedQuery.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      try {
+        const page = await repository.listAuditEvents({
+          tenantId: auth.tenantId,
+          limit: parsedQuery.data.limit,
+          cursor: parsedQuery.data.cursor,
+        });
+        res.status(200).json(page);
+      } catch (err) {
+        if (err instanceof InvalidAuditCursorError) {
+          res.status(400).json({
+            error: {
+              code: 'invalid_cursor',
+              type: 'invalid_request_error',
+              message: 'Pagination cursor is invalid.',
+              requestId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        throw err;
+      }
+    },
+  );
 
   app.use((_req: Request, res: Response) => {
     const errorBody: ApiErrorResponse = {

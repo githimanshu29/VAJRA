@@ -35,6 +35,10 @@ export const apiErrorResponseSchema = z.strictObject({
     code: z.string().min(1),
     type: z.enum([
       'invalid_request_error',
+      'authentication_error',
+      'authorization_error',
+      'rate_limit_error',
+      'conflict_error',
       'policy_violation',
       'service_unavailable',
       'not_found',

@@ -16,6 +16,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@vajra/shared-types": "0.1.0",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.16.0",
     "zod": "^4.0.0"

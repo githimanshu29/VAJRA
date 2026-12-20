@@ -1,0 +1,311 @@
+import crypto from 'node:crypto';
+import request from 'supertest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApp } from '@vajra/api';
+import {
+  generateApiKey,
+  hashApiKeySecret,
+  type ApiKeyLookupRecord,
+  type ApiKeyLookupRepository,
+} from '@vajra/auth';
+import { createLogger } from '@vajra/config';
+import type { SentinelRepository } from '@vajra/database';
+import { buildAllowedChatRequest, createRecordingMockProvider } from '@vajra/testkit';
+
+const TENANT_A = '11111111-1111-4111-8111-111111111111';
+const APP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const KEY_A_ID = 'aaaa1111-1111-4111-8111-111111111111';
+
+describe('Sentinel Slice 1C middleware and route guards', () => {
+  const logger = createLogger({ level: 'silent', service: 'slice1c-test' });
+  const keyFull = generateApiKey();
+  const keyReadOnly = generateApiKey();
+  const keyRevoked = generateApiKey();
+  let hashFull: string;
+  let hashReadOnly: string;
+  let hashRevoked: string;
+
+  beforeAll(async () => {
+    [hashFull, hashReadOnly, hashRevoked] = await Promise.all([
+      hashApiKeySecret(keyFull.keySecret),
+      hashApiKeySecret(keyReadOnly.keySecret),
+      hashApiKeySecret(keyRevoked.keySecret),
+    ]);
+  });
+
+  function makeAuthRepo(): ApiKeyLookupRepository {
+    const map = new Map<string, ApiKeyLookupRecord>([
+      [
+        keyFull.keyPrefix,
+        {
+          apiKeyId: KEY_A_ID,
+          tenantId: TENANT_A,
+          applicationId: APP_A,
+          keyHash: hashFull,
+          scopes: ['chat:complete', 'requests:read', 'decisions:read', 'audit:read'],
+          keyStatus: 'active',
+          expiresAt: null,
+          tenantStatus: 'active',
+          applicationStatus: 'active',
+        },
+      ],
+      [
+        keyReadOnly.keyPrefix,
+        {
+          apiKeyId: 'aaaa2222-2222-4222-8222-222222222222',
+          tenantId: TENANT_A,
+          applicationId: APP_A,
+          keyHash: hashReadOnly,
+          scopes: ['requests:read'],
+          keyStatus: 'active',
+          expiresAt: null,
+          tenantStatus: 'active',
+          applicationStatus: 'active',
+        },
+      ],
+      [
+        keyRevoked.keyPrefix,
+        {
+          apiKeyId: 'aaaa3333-3333-4333-8333-333333333333',
+          tenantId: TENANT_A,
+          applicationId: APP_A,
+          keyHash: hashRevoked,
+          scopes: ['chat:complete'],
+          keyStatus: 'revoked',
+          expiresAt: null,
+          tenantStatus: 'active',
+          applicationStatus: 'active',
+        },
+      ],
+    ]);
+
+    return {
+      findByPrefix(prefix) {
+        return Promise.resolve(map.get(prefix) ?? null);
+      },
+    };
+  }
+
+  it('refuses allowUnauthenticatedForTests when NODE_ENV is production', () => {
+    const previous = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = 'production';
+    try {
+      expect(() => createApp({ logger, allowUnauthenticatedForTests: true })).toThrow(/production/);
+    } finally {
+      process.env['NODE_ENV'] = previous;
+    }
+  });
+
+  it('fails closed with 401 when auth is neither configured nor test-bypassed', async () => {
+    const mockProvider = createRecordingMockProvider();
+    const app = createApp({ logger, provider: mockProvider });
+    const res = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('invalid_api_key');
+    expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('returns identical generic 401 for missing, unknown, bad-secret, revoked, and conflicting keys', async () => {
+    const mockProvider = createRecordingMockProvider();
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+    });
+
+    const missing = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
+    const badSecret = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer vajra_${keyFull.keyPrefix}_${generateApiKey().keySecret}`)
+      .send(buildAllowedChatRequest());
+    const revoked = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyRevoked.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+    const conflicting = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .set('x-api-key', keyRevoked.plaintextKey)
+      .send(buildAllowedChatRequest());
+
+    for (const res of [missing, badSecret, revoked, conflicting]) {
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('invalid_api_key');
+      expect(res.body.error.message).toBe('Valid API key credentials are required.');
+    }
+    expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('enforces per-endpoint scopes with 403 insufficient_scope', async () => {
+    const mockProvider = createRecordingMockProvider();
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+    });
+
+    const res = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyReadOnly.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('insufficient_scope');
+    expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('returns 429 when rate limit is exceeded while keeping /health/live unthrottled', async () => {
+    const app = createApp({
+      logger,
+      auth: { repository: makeAuthRepo() },
+      rateLimitWindowMs: 60_000,
+      rateLimitMaxRequests: 2,
+    });
+
+    const r1 = await request(app).get('/v1/audit-events');
+    const r2 = await request(app).get('/v1/audit-events');
+    const r3 = await request(app).get('/v1/audit-events');
+    const health = await request(app).get('/health/live');
+
+    expect(r1.status).toBe(401);
+    expect(r2.status).toBe(401);
+    expect(r3.status).toBe(429);
+    expect(r3.body.error.code).toBe('rate_limit_exceeded');
+    expect(health.status).toBe(200);
+  });
+
+  it('validates Idempotency-Key and fails closed before provider egress when decision persistence fails', async () => {
+    const mockProvider = createRecordingMockProvider();
+    const failingRepo: SentinelRepository = {
+      beginChatRequest: vi.fn(() =>
+        Promise.resolve({ created: true as const, requestId: crypto.randomUUID() }),
+      ),
+      recordDecision: vi.fn(() => Promise.reject(new Error('db_write_failed'))),
+      finalizeRequestOutcome: vi.fn(() => Promise.resolve()),
+      getRequestById: vi.fn(() => Promise.resolve(null)),
+      getDecisionById: vi.fn(() => Promise.resolve(null)),
+      listAuditEvents: vi.fn(() => Promise.resolve({ items: [], nextCursor: null, limit: 25 })),
+    };
+
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: failingRepo,
+    });
+
+    const badKey = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .set('idempotency-key', 'bad key with spaces')
+      .send(buildAllowedChatRequest());
+    expect(badKey.status).toBe(400);
+    expect(badKey.body.error.code).toBe('invalid_idempotency_key');
+
+    const failPersist = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+    expect(failPersist.status).toBe(503);
+    expect(failPersist.body.error.code).toBe('persistence_unavailable');
+    expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('validates UUID path params and rejects invalid audit pagination cursors', async () => {
+    const repo: SentinelRepository = {
+      beginChatRequest: vi.fn(() =>
+        Promise.resolve({ created: true as const, requestId: crypto.randomUUID() }),
+      ),
+      recordDecision: vi.fn(() => Promise.resolve()),
+      finalizeRequestOutcome: vi.fn(() => Promise.resolve()),
+      getRequestById: vi.fn(() => Promise.resolve(null)),
+      getDecisionById: vi.fn(() => Promise.resolve(null)),
+      listAuditEvents: vi.fn(() => Promise.resolve({ items: [], nextCursor: null, limit: 25 })),
+    };
+
+    const app = createApp({
+      logger,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+    });
+
+    const badReqId = await request(app)
+      .get('/v1/requests/not-a-uuid')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`);
+    expect(badReqId.status).toBe(400);
+    expect(badReqId.body.error.code).toBe('invalid_request_id');
+
+    const badDecId = await request(app)
+      .get('/v1/decisions/not-a-uuid')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`);
+    expect(badDecId.status).toBe(400);
+    expect(badDecId.body.error.code).toBe('invalid_decision_id');
+
+    const badLimit = await request(app)
+      .get('/v1/audit-events?limit=500')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`);
+    expect(badLimit.status).toBe(400);
+    expect(badLimit.body.error.code).toBe('invalid_query');
+  });
+
+  it('caps in-flight concurrency with 503 and releases slot after completion', async () => {
+    let releaseProvider: () => void = () => undefined;
+    const providerGate = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
+    const slowProvider = {
+      providerId: 'slow-mock',
+      async complete() {
+        await providerGate;
+        return {
+          id: 'slow-1',
+          object: 'chat.completion' as const,
+          created: 1,
+          model: 'synthetic-eval-model-v1',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant' as const, content: 'ok' },
+              finish_reason: 'stop' as const,
+            },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        };
+      },
+    };
+
+    const app = createApp({
+      logger,
+      provider: slowProvider,
+      auth: { repository: makeAuthRepo() },
+      maxConcurrentRequests: 1,
+    });
+
+    const firstPromise = request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest())
+      .then((res) => res);
+
+    // Yield briefly so first request enters the slow provider.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const secondRes = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+    expect(secondRes.status).toBe(503);
+    expect(secondRes.body.error.code).toBe('server_overloaded');
+
+    releaseProvider();
+    const firstRes = await firstPromise;
+    expect(firstRes.status).toBe(200);
+
+    // Slot must be released once first finishes.
+    const thirdRes = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+    expect(thirdRes.status).toBe(200);
+  });
+});

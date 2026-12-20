@@ -1,4 +1,6 @@
+import { createPostgresApiKeyLookupRepository } from '@vajra/auth';
 import { createLogger, loadEnv } from '@vajra/config';
+import { createDbPool, createPostgresSentinelRepository } from '@vajra/database';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
 
 const env = loadEnv();
@@ -7,9 +9,33 @@ const logger = createLogger({
   service: SERVICE_NAME,
 });
 
+const pool =
+  env.DATABASE_URL !== undefined
+    ? createDbPool({ connectionString: env.DATABASE_URL, max: env.DB_POOL_MAX })
+    : undefined;
+
 const app = createApp({
   logger,
   bodyLimit: env.REQUEST_BODY_LIMIT,
+  rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
+  rateLimitMaxRequests: env.RATE_LIMIT_MAX_REQUESTS,
+  maxConcurrentRequests: env.MAX_CONCURRENT_REQUESTS,
+  ...(pool !== undefined
+    ? {
+        auth: { repository: createPostgresApiKeyLookupRepository(pool) },
+        repository: createPostgresSentinelRepository(pool),
+        readinessChecks: {
+          database: async () => {
+            await pool.query('SELECT 1');
+            return true;
+          },
+        },
+      }
+    : {
+        readinessChecks: {
+          database: () => false,
+        },
+      }),
 });
 
 const server = app.listen(env.PORT, env.HOST, () => {
@@ -19,6 +45,7 @@ const server = app.listen(env.PORT, env.HOST, () => {
       port: env.PORT,
       nodeEnv: env.NODE_ENV,
       version: SERVICE_VERSION,
+      databaseConfigured: pool !== undefined,
     },
     'vajra_sentinel_started',
   );
@@ -27,12 +54,27 @@ const server = app.listen(env.PORT, env.HOST, () => {
 function shutdown(signal: string): void {
   logger.info({ signal }, 'vajra_sentinel_shutting_down');
   server.close((err) => {
-    if (err !== undefined) {
-      logger.error({ errorName: err.name }, 'vajra_sentinel_shutdown_error');
-      process.exitCode = 1;
+    const finish = (): void => {
+      if (err !== undefined) {
+        logger.error({ errorName: err.name }, 'vajra_sentinel_shutdown_error');
+        process.exitCode = 1;
+        return;
+      }
+      logger.info({ signal }, 'vajra_sentinel_stopped');
+    };
+
+    if (pool !== undefined) {
+      pool.end().then(finish, (poolErr: unknown) => {
+        logger.error(
+          { errorName: poolErr instanceof Error ? poolErr.name : 'UnknownError' },
+          'vajra_db_pool_shutdown_error',
+        );
+        process.exitCode = 1;
+      });
       return;
     }
-    logger.info({ signal }, 'vajra_sentinel_stopped');
+
+    finish();
   });
 }
 

@@ -77,7 +77,7 @@ describe('Sentinel API (@vajra/api)', () => {
   it('returns 400 without echoing sensitive input on schema failure or malformed JSON', async () => {
     const { logger, readLogs } = createMemoryLogger();
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const canary = 'PROMPT_CANARY_DO_NOT_ECHO_42';
 
     const invalidRes = await request(app)
@@ -105,7 +105,7 @@ describe('Sentinel API (@vajra/api)', () => {
   it('forwards allowed requests to the mock provider without logging raw prompts', async () => {
     const { logger, readLogs } = createMemoryLogger();
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
     const promptText = 'SYNTHETIC_ALLOWED_CANARY_TEXT_77';
 
     const res = await request(app)
@@ -123,7 +123,7 @@ describe('Sentinel API (@vajra/api)', () => {
   it('blocks disallowed requests with 403 and zero outbound provider calls', async () => {
     const { logger, readLogs } = createMemoryLogger();
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
 
     const r1 = await request(app)
       .post('/v1/chat/completions')
@@ -143,7 +143,7 @@ describe('Sentinel API (@vajra/api)', () => {
   it('returns 202 and zero outbound calls when human approval is required', async () => {
     const { logger } = createMemoryLogger();
     const mockProvider = createRecordingMockProvider();
-    const app = createApp({ logger, provider: mockProvider });
+    const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
 
     const res = await request(app)
       .post('/v1/chat/completions')
@@ -172,7 +172,12 @@ describe('Sentinel API (@vajra/api)', () => {
         } as unknown as PolicyDecision;
       },
     };
-    const app = createApp({ logger, provider: mockProvider, policyEngine: corruptEngine });
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      policyEngine: corruptEngine,
+      allowUnauthenticatedForTests: true,
+    });
 
     const res = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
     expect(res.status).toBe(503);
