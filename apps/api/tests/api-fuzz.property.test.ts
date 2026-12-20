@@ -40,6 +40,7 @@ describe('Sentinel API validation fuzzing (fast-check)', () => {
           scopes: ['chat:complete', 'requests:read', 'decisions:read', 'audit:read'],
           keyStatus: 'active',
           expiresAt: null,
+          rotationExpiresAt: null,
           tenantStatus: 'active',
           applicationStatus: 'active',
         };

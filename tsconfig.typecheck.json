@@ -11,6 +11,7 @@
       "@vajra/config": ["./packages/config/src/index.ts"],
       "@vajra/database": ["./packages/database/src/index.ts"],
       "@vajra/auth": ["./packages/auth/src/index.ts"],
+      "@vajra/pii-engine": ["./packages/pii-engine/src/index.ts"],
       "@vajra/warden": ["./packages/warden/src/index.ts"],
       "@vajra/testkit": ["./packages/testkit/src/index.ts"],
       "@vajra/api": ["./apps/api/src/index.ts"],

@@ -249,6 +249,121 @@
         "required": ["id", "object", "created", "model", "choices", "usage"],
         "additionalProperties": false
       },
+      "IdempotentReplayResponse": {
+        "type": "object",
+        "properties": {
+          "idempotentReplay": {
+            "type": "boolean",
+            "const": true
+          },
+          "request": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "idempotencyKey": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "processing",
+                  "completed",
+                  "blocked",
+                  "pending_approval",
+                  "failed"
+                ]
+              },
+              "route": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["deterministic_fast_path", "agentic_analysis"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "purpose": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "httpStatus": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 599
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "completedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "correlationId",
+              "idempotencyKey",
+              "status",
+              "route",
+              "model",
+              "purpose",
+              "httpStatus",
+              "createdAt",
+              "completedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["idempotentReplay", "request"],
+        "additionalProperties": false
+      },
       "PendingApprovalResponse": {
         "type": "object",
         "properties": {
@@ -783,17 +898,7 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9._:-]{1,128}$"
             },
-            "description": "Optional tenant-scoped idempotency key."
-          },
-          {
-            "name": "x-request-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,64}$"
-            },
-            "description": "Optional correlation ID; unsafe values are replaced with a UUID."
+            "description": "Optional tenant-scoped idempotency key. Same key + same canonical request hash returns 200 idempotent replay metadata; same key + different payload returns 409."
           }
         ],
         "requestBody": {
@@ -808,11 +913,18 @@
         },
         "responses": {
           "200": {
-            "description": "Allowed unmodified completion response",
+            "description": "Allowed unmodified completion response, or idempotent replay metadata (with x-idempotency-replayed: true)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatCompletionResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatCompletionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotentReplayResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -858,7 +970,17 @@
             }
           },
           "409": {
-            "description": "Duplicate Idempotency-Key for this tenant",
+            "description": "Duplicate Idempotency-Key with different request payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds maximum allowed size",
             "content": {
               "application/json": {
                 "schema": {
@@ -868,7 +990,7 @@
             }
           },
           "429": {
-            "description": "Rate limit exceeded",
+            "description": "IP, tenant, or API-key rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {

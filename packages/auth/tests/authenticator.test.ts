@@ -29,6 +29,7 @@ describe('@vajra/auth authenticateApiKey', () => {
       scopes: ['chat:complete', 'requests:read'],
       keyStatus: 'active',
       expiresAt: null,
+      rotationExpiresAt: null,
       tenantStatus: 'active',
       applicationStatus: 'active',
       ...overrides,
@@ -71,9 +72,13 @@ describe('@vajra/auth authenticateApiKey', () => {
     });
   });
 
-  it('authenticates active and rotating keys and omits keyHash from context', async () => {
-    for (const status of ['active', 'rotating'] as const) {
-      const { repository } = makeRepo(makeRecord({ keyStatus: status }));
+  it('authenticates active and valid-grace rotating keys and omits keyHash from context', async () => {
+    const validGrace = new Date(FIXED_NOW.getTime() + 60_000);
+    for (const [status, rotationExpiresAt] of [
+      ['active', null],
+      ['rotating', validGrace],
+    ] as const) {
+      const { repository } = makeRepo(makeRecord({ keyStatus: status, rotationExpiresAt }));
       const result = await authenticateApiKey({
         rawKey: generated.plaintextKey,
         repository,
@@ -93,6 +98,53 @@ describe('@vajra/auth authenticateApiKey', () => {
       });
       expect(JSON.stringify(result)).not.toContain('$argon2id$');
     }
+  });
+
+  it('rejects rotating keys without an unexpired rotation grace period', async () => {
+    expect(
+      await authenticateApiKey({
+        rawKey: generated.plaintextKey,
+        repository: makeRepo(makeRecord({ keyStatus: 'rotating', rotationExpiresAt: null }))
+          .repository,
+        now: FIXED_NOW,
+      }),
+    ).toEqual({ ok: false, reason: 'key_expired' });
+
+    expect(
+      await authenticateApiKey({
+        rawKey: generated.plaintextKey,
+        repository: makeRepo(makeRecord({ keyStatus: 'rotating', rotationExpiresAt: FIXED_NOW }))
+          .repository,
+        now: FIXED_NOW,
+      }),
+    ).toEqual({ ok: false, reason: 'key_expired' });
+
+    expect(
+      await authenticateApiKey({
+        rawKey: generated.plaintextKey,
+        repository: makeRepo(
+          makeRecord({
+            keyStatus: 'rotating',
+            rotationExpiresAt: new Date(FIXED_NOW.getTime() - 1000),
+          }),
+        ).repository,
+        now: FIXED_NOW,
+      }),
+    ).toEqual({ ok: false, reason: 'key_expired' });
+
+    expect(
+      await authenticateApiKey({
+        rawKey: generated.plaintextKey,
+        repository: makeRepo(
+          makeRecord({
+            keyStatus: 'rotating',
+            expiresAt: new Date(FIXED_NOW.getTime() - 1000),
+            rotationExpiresAt: new Date(FIXED_NOW.getTime() + 60_000),
+          }),
+        ).repository,
+        now: FIXED_NOW,
+      }),
+    ).toEqual({ ok: false, reason: 'key_expired' });
   });
 
   it('rejects inactive tenant, disabled app, revoked/expired key, missing scope, and corrupt records', async () => {

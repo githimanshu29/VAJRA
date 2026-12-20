@@ -3,7 +3,11 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import type { ApiKeyLookupRepository } from '@vajra/auth';
-import { InvalidAuditCursorError, type SentinelRepository } from '@vajra/database';
+import {
+  computeRequestFingerprint,
+  InvalidAuditCursorError,
+  type SentinelRepository,
+} from '@vajra/database';
 import {
   auditEventsQuerySchema,
   chatCompletionRequestSchema,
@@ -15,17 +19,21 @@ import {
   type ApiErrorResponse,
   type HealthLiveResponse,
   type HealthReadyResponse,
+  type IdempotentReplayResponse,
   type LlmProvider,
   type PendingApprovalResponse,
 } from '@vajra/shared-types';
 import { phase0PolicyEngine, type PolicyEngine } from '@vajra/warden';
 import { createApiKeyAuthMiddleware, createScopeGuard, getAuthContext } from './middleware/auth.js';
-import { createApiRateLimiter, createConcurrencyLimiter } from './middleware/limits.js';
+import {
+  createApiKeyRateLimiter,
+  createApiRateLimiter,
+  createConcurrencyLimiter,
+  createTenantRateLimiter,
+} from './middleware/limits.js';
 
 export const SERVICE_NAME = 'vajra-sentinel';
 export const SERVICE_VERSION = '0.1.0';
-
-const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
 export type ReadinessCheck = () => Promise<boolean> | boolean;
 
@@ -38,11 +46,14 @@ export interface CreateAppOptions {
   readonly provider?: LlmProvider | undefined;
   readonly policyEngine?: PolicyEngine | undefined;
   readonly bodyLimit?: string | undefined;
+  readonly trustProxy?: boolean | number | undefined;
   readonly readinessChecks?: Readonly<Record<string, ReadinessCheck>> | undefined;
   readonly auth?: SentinelAuthOptions | undefined;
   readonly repository?: SentinelRepository | undefined;
   readonly rateLimitWindowMs?: number | undefined;
   readonly rateLimitMaxRequests?: number | undefined;
+  readonly rateLimitTenantMaxRequests?: number | undefined;
+  readonly rateLimitApiKeyMaxRequests?: number | undefined;
   readonly maxConcurrentRequests?: number | undefined;
   /**
    * Explicit test-only escape hatch for Phase 0 seam tests (e.g. EC-0001).
@@ -64,20 +75,35 @@ export function createUnconfiguredProvider(): LlmProvider {
   };
 }
 
-function resolveRequestId(rawHeader: string | undefined): string {
-  if (rawHeader !== undefined && SAFE_REQUEST_ID_PATTERN.test(rawHeader)) {
-    return rawHeader;
-  }
-  return crypto.randomUUID();
-}
-
 function getRequestId(res: Response): string {
   const value: unknown = res.locals['requestId'];
   return typeof value === 'string' ? value : crypto.randomUUID();
 }
 
+function getMatchedRouteTemplate(req: Request): string {
+  const route: unknown = req.route;
+  if (
+    typeof route === 'object' &&
+    route !== null &&
+    'path' in route &&
+    typeof route.path === 'string'
+  ) {
+    return `${req.baseUrl}${route.path}`;
+  }
+  return 'unmatched';
+}
+
 function isMalformedJsonError(err: unknown): boolean {
   return err instanceof SyntaxError && 'status' in err && err.status === 400;
+}
+
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  return (
+    ('type' in err && err.type === 'entity.too.large') || ('status' in err && err.status === 413)
+  );
 }
 
 export function createApp(options: CreateAppOptions): Express {
@@ -96,11 +122,13 @@ export function createApp(options: CreateAppOptions): Express {
   const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
 
   app.disable('x-powered-by');
+  app.set('trust proxy', options.trustProxy ?? false);
   app.use(helmet());
 
-  // Attach sanitized request ID and emit privacy-safe completion logs only.
+  // Always assign a server-owned UUID request ID and log only the matched route template
+  // (never raw URL paths or caller-supplied request IDs that could carry PII).
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const requestId = resolveRequestId(req.header('x-request-id'));
+    const requestId = crypto.randomUUID();
     res.locals['requestId'] = requestId;
     res.setHeader('x-request-id', requestId);
 
@@ -113,7 +141,7 @@ export function createApp(options: CreateAppOptions): Express {
           requestId,
           ...(auth !== undefined ? { tenantId: auth.tenantId, apiKeyId: auth.apiKeyId } : {}),
           method: req.method,
-          path: req.path,
+          route: getMatchedRouteTemplate(req),
           statusCode: res.statusCode,
           durationMs: Math.round(durationMs * 100) / 100,
         },
@@ -177,6 +205,17 @@ export function createApp(options: CreateAppOptions): Express {
   app.use('/v1', concurrencyLimiter, rateLimiter);
 
   if (options.auth !== undefined) {
+    const tenantRateLimiter = createTenantRateLimiter({
+      windowMs: options.rateLimitWindowMs,
+      maxRequests: options.rateLimitTenantMaxRequests ?? options.rateLimitMaxRequests,
+      getRequestId,
+    });
+    const apiKeyRateLimiter = createApiKeyRateLimiter({
+      windowMs: options.rateLimitWindowMs,
+      maxRequests: options.rateLimitApiKeyMaxRequests,
+      getRequestId,
+    });
+
     app.use(
       '/v1',
       createApiKeyAuthMiddleware({
@@ -184,6 +223,8 @@ export function createApp(options: CreateAppOptions): Express {
         logger,
         getRequestId,
       }),
+      tenantRateLimiter,
+      apiKeyRateLimiter,
     );
   } else if (!allowUnauthenticatedForTests) {
     app.use('/v1', (_req: Request, res: Response) => {
@@ -246,21 +287,34 @@ export function createApp(options: CreateAppOptions): Express {
     let persistedRequestId: string | undefined;
     if (repository !== undefined && auth !== undefined) {
       try {
+        const requestHash = computeRequestFingerprint(parsedRequest.data);
         const began = await repository.beginChatRequest({
           tenantId: auth.tenantId,
           applicationId: auth.applicationId,
           apiKeyId: auth.apiKeyId,
           correlationId: requestId,
           idempotencyKey,
+          requestHash,
           model: parsedRequest.data.model,
           purpose: parsedRequest.data.metadata?.purpose,
         });
         if (!began.created) {
+          if (began.matched) {
+            res.setHeader('x-idempotency-replayed', 'true');
+            res.setHeader('x-vajra-request-id', began.existing.id);
+            const replayBody: IdempotentReplayResponse = {
+              idempotentReplay: true,
+              request: began.existing,
+            };
+            res.status(200).json(replayBody);
+            return;
+          }
           const errorBody: ApiErrorResponse = {
             error: {
               code: 'idempotency_conflict',
               type: 'conflict_error',
-              message: 'A request with this Idempotency-Key already exists for this tenant.',
+              message:
+                'A request with this Idempotency-Key already exists with a different payload.',
               requestId,
             },
           };
@@ -425,7 +479,20 @@ export function createApp(options: CreateAppOptions): Express {
     );
 
     if (decision.decision === 'BLOCK') {
-      await safeRecordDecision('blocked', 403, true);
+      const persisted = await safeRecordDecision('blocked', 403, true);
+      if (!persisted) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Decision persistence failed; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'policy_blocked',
@@ -441,7 +508,20 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
-      await safeRecordDecision('pending_approval', 202, false);
+      const persisted = await safeRecordDecision('pending_approval', 202, false);
+      if (!persisted) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Decision persistence failed; approval request could not be recorded.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
       const body: PendingApprovalResponse = {
         status: 'pending_approval',
         requestId,
@@ -455,7 +535,20 @@ export function createApp(options: CreateAppOptions): Express {
 
     // Vault redaction is implemented in Phase 2. Fail closed rather than sending unredacted data.
     if (decision.decision === 'ALLOW_REDACTED') {
-      await safeRecordDecision('failed', 503, true);
+      const persisted = await safeRecordDecision('failed', 503, true);
+      if (!persisted) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Decision persistence failed; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'redaction_unavailable',
@@ -768,6 +861,19 @@ export function createApp(options: CreateAppOptions): Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const requestId = getRequestId(res);
+    if (isPayloadTooLargeError(err)) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'payload_too_large',
+          type: 'invalid_request_error',
+          message: 'Request body exceeds maximum allowed size.',
+          requestId,
+        },
+      };
+      res.status(413).json(errorBody);
+      return;
+    }
+
     if (isMalformedJsonError(err)) {
       const errorBody: ApiErrorResponse = {
         error: {

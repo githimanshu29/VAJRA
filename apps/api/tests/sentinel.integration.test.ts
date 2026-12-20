@@ -11,7 +11,11 @@ import {
   hashApiKeySecret,
 } from '@vajra/auth';
 import { createLogger } from '@vajra/config';
-import { createPostgresSentinelRepository, readPhase1SqlFile } from '@vajra/database';
+import {
+  bootstrapDatabase,
+  createPostgresSentinelRepository,
+  readPhase1SqlFile,
+} from '@vajra/database';
 import {
   buildAllowedChatRequest,
   buildBlockedByMarkerChatRequest,
@@ -66,8 +70,7 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
       max: 1,
     });
     cleanupTasks.push(() => migrationPool.end());
-    await migrationPool.query(await readPhase1SqlFile('002_phase1_schema_and_rls.sql'));
-    await adminPool.query(await readPhase1SqlFile('003_auth_lookup_security.sql'));
+    await bootstrapDatabase({ adminPool, migrationPool });
 
     await adminPool.query(
       `INSERT INTO public.tenants (id, slug, display_name) VALUES
@@ -139,7 +142,25 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
     expect(typeof decisionIdA).toBe('string');
     expect(mockProvider.getCallCount()).toBe(1);
 
-    // 2. Duplicate Idempotency-Key for Tenant A returns 409 without hitting provider.
+    // 2. Identical Idempotency-Key + identical payload (different JSON key order) replays 200 without provider call.
+    const replayA = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyA.plaintextKey}`)
+      .set('idempotency-key', sharedIdempotencyKey)
+      .send({
+        metadata: { purpose: 'phase0_eval_allowed' },
+        messages: [{ content: promptCanary, role: 'user' }],
+        model: 'synthetic-eval-model-v1',
+      });
+    expect(replayA.status).toBe(200);
+    expect(replayA.headers['x-idempotency-replayed']).toBe('true');
+    expect(replayA.body.idempotentReplay).toBe(true);
+    expect(replayA.body.request.id).toBe(requestIdA);
+    expect(replayA.body.request.status).toBe('completed');
+    expect(JSON.stringify(replayA.body)).not.toContain(promptCanary);
+    expect(mockProvider.getCallCount()).toBe(1);
+
+    // 2b. Same Idempotency-Key + different payload returns 409 conflict without hitting provider.
     const duplicateA = await request(app)
       .post('/v1/chat/completions')
       .set('authorization', `Bearer ${keyA.plaintextKey}`)

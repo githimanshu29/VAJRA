@@ -10,7 +10,12 @@ import {
 } from '@vajra/auth';
 import { createLogger } from '@vajra/config';
 import type { SentinelRepository } from '@vajra/database';
-import { buildAllowedChatRequest, createRecordingMockProvider } from '@vajra/testkit';
+import {
+  buildAllowedChatRequest,
+  buildBlockedByMarkerChatRequest,
+  buildReviewRequiredChatRequest,
+  createRecordingMockProvider,
+} from '@vajra/testkit';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const APP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -45,6 +50,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           scopes: ['chat:complete', 'requests:read', 'decisions:read', 'audit:read'],
           keyStatus: 'active',
           expiresAt: null,
+          rotationExpiresAt: null,
           tenantStatus: 'active',
           applicationStatus: 'active',
         },
@@ -59,6 +65,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           scopes: ['requests:read'],
           keyStatus: 'active',
           expiresAt: null,
+          rotationExpiresAt: null,
           tenantStatus: 'active',
           applicationStatus: 'active',
         },
@@ -73,6 +80,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           scopes: ['chat:complete'],
           keyStatus: 'revoked',
           expiresAt: null,
+          rotationExpiresAt: null,
           tenantStatus: 'active',
           applicationStatus: 'active',
         },
@@ -208,7 +216,47 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
       .send(buildAllowedChatRequest());
     expect(failPersist.status).toBe(503);
     expect(failPersist.body.error.code).toBe('persistence_unavailable');
+
+    const failBlockPersist = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildBlockedByMarkerChatRequest());
+    expect(failBlockPersist.status).toBe(503);
+    expect(failBlockPersist.body.error.code).toBe('persistence_unavailable');
+
+    const failReviewPersist = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildReviewRequiredChatRequest());
+    expect(failReviewPersist.status).toBe(503);
+    expect(failReviewPersist.body.error.code).toBe('persistence_unavailable');
+
     expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('enforces post-auth API-key quota independently of pre-auth IP limits', async () => {
+    const app = createApp({
+      logger,
+      provider: createRecordingMockProvider(),
+      auth: { repository: makeAuthRepo() },
+      rateLimitWindowMs: 60_000,
+      rateLimitMaxRequests: 100,
+      rateLimitTenantMaxRequests: 100,
+      rateLimitApiKeyMaxRequests: 1,
+    });
+
+    const first = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+    const second = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest());
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
+    expect(second.body.error.code).toBe('api_key_rate_limit_exceeded');
   });
 
   it('validates UUID path params and rejects invalid audit pagination cursors', async () => {

@@ -10,6 +10,7 @@ export default defineConfig({
       '@vajra/config': path.resolve(rootDir, 'packages/config/src/index.ts'),
       '@vajra/database': path.resolve(rootDir, 'packages/database/src/index.ts'),
       '@vajra/auth': path.resolve(rootDir, 'packages/auth/src/index.ts'),
+      '@vajra/pii-engine': path.resolve(rootDir, 'packages/pii-engine/src/index.ts'),
       '@vajra/warden': path.resolve(rootDir, 'packages/warden/src/index.ts'),
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),

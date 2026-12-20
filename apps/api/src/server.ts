@@ -17,8 +17,11 @@ const pool =
 const app = createApp({
   logger,
   bodyLimit: env.REQUEST_BODY_LIMIT,
+  trustProxy: env.TRUST_PROXY,
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMaxRequests: env.RATE_LIMIT_MAX_REQUESTS,
+  rateLimitTenantMaxRequests: env.RATE_LIMIT_TENANT_MAX_REQUESTS,
+  rateLimitApiKeyMaxRequests: env.RATE_LIMIT_API_KEY_MAX_REQUESTS,
   maxConcurrentRequests: env.MAX_CONCURRENT_REQUESTS,
   ...(pool !== undefined
     ? {

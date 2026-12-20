@@ -73,3 +73,9 @@ export const paginatedAuditEventsResponseSchema = z.strictObject({
   limit: z.number().int().min(1).max(100),
 });
 export type PaginatedAuditEventsResponse = z.infer<typeof paginatedAuditEventsResponseSchema>;
+
+export const idempotentReplayResponseSchema = z.strictObject({
+  idempotentReplay: z.literal(true),
+  request: processingRequestRecordSchema,
+});
+export type IdempotentReplayResponse = z.infer<typeof idempotentReplayResponseSchema>;

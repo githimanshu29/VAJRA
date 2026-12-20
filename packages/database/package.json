@@ -13,7 +13,7 @@
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "node dist/cli/migrate.js"
   },
   "dependencies": {
     "@vajra/shared-types": "0.1.0",

@@ -42,6 +42,18 @@ npm install
 npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke
 npm run test:integration      # Testcontainers PostgreSQL + pgvector RLS, auth, and Sentinel E2E suites
 npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas
+npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner
+```
+
+Bootstrapping a fresh PostgreSQL / Neon database (role separation strictly enforced):
+
+```powershell
+# Run once (and repeatably after new SQL migrations):
+# - ADMIN_DATABASE_URL runs 000/001/003/005 (extensions, roles, auth_lookup function ownership)
+# - MIGRATION_DATABASE_URL runs 002/004 as non-superuser migration_owner
+$env:ADMIN_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/vajra"
+$env:MIGRATION_DATABASE_URL="postgresql://migration_owner:<password>@localhost:5432/vajra"
+npm run db:bootstrap
 ```
 
 Start the Sentinel API locally (fails closed on `/v1/*` if `DATABASE_URL` is omitted and on provider egress until an adapter is wired):
@@ -95,5 +107,5 @@ vajra/
 
 - No real PII detection, Unicode offset-mapped inspection, or Vault redaction/tokenization yet; `evaluatePhase0Policy` is a synthetic-marker stub only (Phase 2).
 - No Lexicon RAG (Phase 3), Cortex agents (Phase 4), RedForge (Phase 5), Ledger hash-chaining / OpenTelemetry / Sentry (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
-- Rate limiting, concurrency cap, and in-memory HMAC nonce store are per-instance (distributed store deferred until multi-replica deployment).
+- Rate limiting (`IP`, `tenant`, and `API key` quotas), concurrency cap, and in-memory HMAC nonce store are per-instance (distributed store deferred until multi-replica deployment). Set `TRUST_PROXY` explicitly behind a reverse proxy or load balancer.
 - No external LLM provider adapter configured in `apps/api/src/server.ts`; outbound calls fail closed.

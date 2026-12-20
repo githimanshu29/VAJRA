@@ -3,6 +3,8 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  bootstrapDatabase,
+  MigrationChecksumMismatchError,
   readPhase1SqlFile,
   withClearedTenantTransaction,
   withTenantTransaction,
@@ -62,16 +64,13 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     await adminPool.query(`ALTER ROLE migration_owner WITH LOGIN PASSWORD '${migrationPassword}';`);
     await adminPool.query(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${appPassword}';`);
 
-    // 2. Apply schema, FORCE RLS, and policies strictly as non-superuser migration_owner.
+    // 2. Apply schema, hardening, FORCE RLS, and auth_lookup v2 via repeatable bootstrap runner.
     migrationPool = new Pool({
       connectionString: buildRoleUri(baseUri, 'migration_owner', migrationPassword),
       max: 2,
     });
     cleanupTasks.push(() => migrationPool.end());
-    await migrationPool.query(await readPhase1SqlFile('002_phase1_schema_and_rls.sql'));
-
-    // 3. Transfer pre-auth lookup function ownership strictly to auth_lookup.
-    await adminPool.query(await readPhase1SqlFile('003_auth_lookup_security.sql'));
+    await bootstrapDatabase({ adminPool, migrationPool });
 
     // 4. Seed synthetic fixtures for Tenant A and Tenant B as admin (FORCE RLS blocks owner too).
     await adminPool.query(
@@ -391,5 +390,23 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
       ]),
     );
     expect(missing.rows).toEqual([]);
+  });
+
+  it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
+    const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
+    expect(secondRun.applied).toEqual([]);
+    expect(secondRun.skipped).toHaveLength(6);
+
+    await expect(
+      bootstrapDatabase({
+        adminPool,
+        migrationPool,
+        sqlOverrides: { '004_phase1_hardening.sql': '-- tampered SQL' },
+      }),
+    ).rejects.toBeInstanceOf(MigrationChecksumMismatchError);
+
+    await expect(
+      appPool.query('SELECT name FROM public.vajra_schema_migrations;'),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 });

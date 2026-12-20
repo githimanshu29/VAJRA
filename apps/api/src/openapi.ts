@@ -6,6 +6,7 @@ import {
   chatCompletionResponseSchema,
   healthLiveResponseSchema,
   healthReadyResponseSchema,
+  idempotentReplayResponseSchema,
   paginatedAuditEventsResponseSchema,
   pendingApprovalResponseSchema,
   processingRequestRecordSchema,
@@ -68,6 +69,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         HealthReadyResponse: toOpenApiSchema(healthReadyResponseSchema),
         ChatCompletionRequest: toOpenApiSchema(chatCompletionRequestSchema),
         ChatCompletionResponse: toOpenApiSchema(chatCompletionResponseSchema),
+        IdempotentReplayResponse: toOpenApiSchema(idempotentReplayResponseSchema),
         PendingApprovalResponse: toOpenApiSchema(pendingApprovalResponseSchema),
         ProcessingRequestRecord: toOpenApiSchema(processingRequestRecordSchema),
         SecurityDecisionRecord: toOpenApiSchema(securityDecisionRecordSchema),
@@ -145,14 +147,8 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               in: 'header',
               required: false,
               schema: { type: 'string', pattern: '^[A-Za-z0-9._:-]{1,128}$' },
-              description: 'Optional tenant-scoped idempotency key.',
-            },
-            {
-              name: 'x-request-id',
-              in: 'header',
-              required: false,
-              schema: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,64}$' },
-              description: 'Optional correlation ID; unsafe values are replaced with a UUID.',
+              description:
+                'Optional tenant-scoped idempotency key. Same key + same canonical request hash returns 200 idempotent replay metadata; same key + different payload returns 409.',
             },
           ],
           requestBody: {
@@ -165,10 +161,16 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           },
           responses: {
             '200': {
-              description: 'Allowed unmodified completion response',
+              description:
+                'Allowed unmodified completion response, or idempotent replay metadata (with x-idempotency-replayed: true)',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/ChatCompletionResponse' },
+                  schema: {
+                    oneOf: [
+                      { $ref: '#/components/schemas/ChatCompletionResponse' },
+                      { $ref: '#/components/schemas/IdempotentReplayResponse' },
+                    ],
+                  },
                 },
               },
             },
@@ -183,8 +185,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             '400': errorResponse('Malformed JSON, invalid Idempotency-Key, or schema error'),
             '401': errorResponse('Missing, invalid, conflicting, revoked, or expired API key'),
             '403': errorResponse('Blocked by Warden policy or API key missing chat:complete scope'),
-            '409': errorResponse('Duplicate Idempotency-Key for this tenant'),
-            '429': errorResponse('Rate limit exceeded'),
+            '409': errorResponse('Duplicate Idempotency-Key with different request payload'),
+            '413': errorResponse('Request body exceeds maximum allowed size'),
+            '429': errorResponse('IP, tenant, or API-key rate limit exceeded'),
             '503': errorResponse(
               'Fail-closed policy/persistence/redaction/provider/concurrency error',
             ),

@@ -94,6 +94,7 @@ export const apiKeys = pgTable(
       .default(sql`'{}'::text[]`),
     status: apiKeyStatusEnum('status').notNull().default('active'),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    rotationExpiresAt: timestamp('rotation_expires_at', { withTimezone: true }),
     rotatedFromKeyId: uuid('rotated_from_key_id'),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -111,6 +112,10 @@ export const apiKeys = pgTable(
       columns: [table.tenantId, table.rotatedFromKeyId],
       foreignColumns: [table.tenantId, table.id],
     }).onDelete('restrict'),
+    check(
+      'api_keys_rotating_requires_expiry_chk',
+      sql`${table.status} <> 'rotating' OR ${table.rotationExpiresAt} IS NOT NULL`,
+    ),
     index('api_keys_tenant_idx').on(table.tenantId),
     index('api_keys_tenant_app_idx').on(table.tenantId, table.applicationId),
   ],
@@ -159,6 +164,8 @@ export const processingRequests = pgTable(
     apiKeyId: uuid('api_key_id').notNull(),
     correlationId: text('correlation_id').notNull(),
     idempotencyKey: text('idempotency_key'),
+    // SHA-256 fingerprint of canonicalized request payload (no raw prompt stored).
+    requestHash: text('request_hash'),
     status: requestStatusEnum('status').notNull().default('received'),
     route: decisionRouteEnum('route'),
     model: text('model').notNull(),

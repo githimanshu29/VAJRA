@@ -62,16 +62,45 @@ describe('Sentinel API (@vajra/api)', () => {
     expect(badRes.body.checks.db.status).toBe('error');
   });
 
-  it('replaces unsafe x-request-id headers with generated UUIDs', async () => {
-    const { logger } = createMemoryLogger();
-    const app = createApp({ logger });
-    const res = await request(app)
-      .get('/health/live')
-      .set('x-request-id', 'bad header with spaces;drop');
-    expect(res.status).toBe(200);
-    expect(res.headers['x-request-id']).toMatch(
+  it('ignores caller-supplied x-request-id and logs matched route templates only (no raw URL PII)', async () => {
+    const { logger, readLogs } = createMemoryLogger();
+    const app = createApp({ logger, allowUnauthenticatedForTests: true });
+    const callerId = '9876543210';
+    const pathCanary = 'PHONE_CANARY_9876543210';
+
+    const healthRes = await request(app).get('/health/live').set('x-request-id', callerId);
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers['x-request-id']).not.toBe(callerId);
+    expect(healthRes.headers['x-request-id']).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     );
+
+    const missingRes = await request(app).get(`/unknown/${pathCanary}`);
+    expect(missingRes.status).toBe(404);
+    const logs = readLogs();
+    expect(logs).not.toContain(callerId);
+    expect(logs).not.toContain(pathCanary);
+    expect(logs).toContain('"route":"/health/live"');
+    expect(logs).toContain('"route":"unmatched"');
+  });
+
+  it('maps oversized request bodies (entity.too.large) to HTTP 413 without calling provider', async () => {
+    const { logger } = createMemoryLogger();
+    const mockProvider = createRecordingMockProvider();
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      bodyLimit: '1kb',
+      allowUnauthenticatedForTests: true,
+    });
+
+    const res = await request(app)
+      .post('/v1/chat/completions')
+      .send(buildAllowedChatRequest('A'.repeat(2048)));
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe('payload_too_large');
+    expect(res.body.error.type).toBe('invalid_request_error');
+    expect(mockProvider.getCallCount()).toBe(0);
   });
 
   it('returns 400 without echoing sensitive input on schema failure or malformed JSON', async () => {

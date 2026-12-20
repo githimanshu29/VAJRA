@@ -8,7 +8,7 @@ import {
   generateApiKey,
   hashApiKeySecret,
 } from '@vajra/auth';
-import { readPhase1SqlFile } from '@vajra/database';
+import { bootstrapDatabase, readPhase1SqlFile } from '@vajra/database';
 
 const { Pool } = pg;
 const PGVECTOR_IMAGE = process.env['VAJRA_TEST_PG_IMAGE'] ?? 'pgvector/pgvector:0.8.7-pg17';
@@ -34,6 +34,7 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
 
   const activeKeyA = generateApiKey();
   const rotatingKeyA = generateApiKey();
+  const expiredRotationKeyA = generateApiKey();
   const revokedKeyB = generateApiKey();
   const expiredKeyB = generateApiKey();
 
@@ -57,8 +58,7 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
       max: 1,
     });
     cleanupTasks.push(() => migrationPool.end());
-    await migrationPool.query(await readPhase1SqlFile('002_phase1_schema_and_rls.sql'));
-    await adminPool.query(await readPhase1SqlFile('003_auth_lookup_security.sql'));
+    await bootstrapDatabase({ adminPool, migrationPool });
 
     await adminPool.query(
       `INSERT INTO public.tenants (id, slug, display_name) VALUES
@@ -73,21 +73,24 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
 
-    const [hashActiveA, hashRotatingA, hashRevokedB, hashExpiredB] = await Promise.all([
-      hashApiKeySecret(activeKeyA.keySecret),
-      hashApiKeySecret(rotatingKeyA.keySecret),
-      hashApiKeySecret(revokedKeyB.keySecret),
-      hashApiKeySecret(expiredKeyB.keySecret),
-    ]);
+    const [hashActiveA, hashRotatingA, hashExpiredRotA, hashRevokedB, hashExpiredB] =
+      await Promise.all([
+        hashApiKeySecret(activeKeyA.keySecret),
+        hashApiKeySecret(rotatingKeyA.keySecret),
+        hashApiKeySecret(expiredRotationKeyA.keySecret),
+        hashApiKeySecret(revokedKeyB.keySecret),
+        hashApiKeySecret(expiredKeyB.keySecret),
+      ]);
 
     const activeIdA = 'aaaa1111-1111-4111-8111-111111111111';
     await adminPool.query(
-      `INSERT INTO public.api_keys (id, tenant_id, application_id, key_prefix, key_hash, label, scopes, status, expires_at, rotated_from_key_id)
+      `INSERT INTO public.api_keys (id, tenant_id, application_id, key_prefix, key_hash, label, scopes, status, expires_at, rotation_expires_at, rotated_from_key_id)
        VALUES
-         ($1, $2, $3, $4, $5, 'Active A', ARRAY['chat:complete'], 'active', NULL, NULL),
-         ('aaaa2222-2222-4222-8222-222222222222', $2, $3, $6, $7, 'Rotating A', ARRAY['chat:complete'], 'rotating', NULL, $1),
-         ('bbbb1111-1111-4111-8111-111111111111', $8, $9, $10, $11, 'Revoked B', ARRAY['chat:complete'], 'revoked', NULL, NULL),
-         ('bbbb2222-2222-4222-8222-222222222222', $8, $9, $12, $13, 'Expired B', ARRAY['chat:complete'], 'active', now() - interval '1 hour', NULL);`,
+         ($1, $2, $3, $4, $5, 'Active A', ARRAY['chat:complete'], 'active', NULL, NULL, NULL),
+         ('aaaa2222-2222-4222-8222-222222222222', $2, $3, $6, $7, 'Rotating A', ARRAY['chat:complete'], 'rotating', NULL, now() + interval '1 hour', $1),
+         ('aaaa3333-3333-4333-8333-333333333333', $2, $3, $14, $15, 'Expired Rotation A', ARRAY['chat:complete'], 'rotating', NULL, now() - interval '1 minute', $1),
+         ('bbbb1111-1111-4111-8111-111111111111', $8, $9, $10, $11, 'Revoked B', ARRAY['chat:complete'], 'revoked', NULL, NULL, NULL),
+         ('bbbb2222-2222-4222-8222-222222222222', $8, $9, $12, $13, 'Expired B', ARRAY['chat:complete'], 'active', now() - interval '1 hour', NULL, NULL);`,
       [
         activeIdA,
         TENANT_A,
@@ -102,6 +105,8 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
         hashRevokedB,
         expiredKeyB.keyPrefix,
         hashExpiredB,
+        expiredRotationKeyA.keyPrefix,
+        hashExpiredRotA,
       ],
     );
 
@@ -160,6 +165,21 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
       ok: false,
       reason: 'key_expired',
     });
+
+    expect(
+      await authenticateApiKey({ rawKey: expiredRotationKeyA.plaintextKey, repository }),
+    ).toEqual({
+      ok: false,
+      reason: 'key_expired',
+    });
+
+    await expect(
+      adminPool.query(
+        `INSERT INTO public.api_keys (tenant_id, application_id, key_prefix, key_hash, label, status, rotation_expires_at)
+         VALUES ($1, $2, 'vajra_bad_rot_no_exp', '$argon2id$placeholder', 'Invalid Rotating', 'rotating', NULL);`,
+        [TENANT_A, APP_A],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
 
     const tamperedSecret = `vajra_${activeKeyA.keyPrefix}_${generateApiKey().keySecret}`;
     expect(await authenticateApiKey({ rawKey: tamperedSecret, repository })).toEqual({

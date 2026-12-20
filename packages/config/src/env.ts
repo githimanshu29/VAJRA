@@ -14,6 +14,30 @@ export const logLevelSchema = z.enum([
 ]);
 export type LogLevel = z.infer<typeof logLevelSchema>;
 
+export const trustProxySchema = z
+  .string()
+  .default('false')
+  .transform((raw, ctx): boolean | number => {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0' || normalized === '') {
+      return false;
+    }
+    if (normalized === 'true') {
+      return true;
+    }
+    if (/^\d+$/.test(normalized)) {
+      const hops = Number(normalized);
+      if (Number.isSafeInteger(hops) && hops >= 1 && hops <= 16) {
+        return hops;
+      }
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Must be "true", "false", or an integer hop count between 1 and 16',
+    });
+    return z.NEVER;
+  });
+
 export const envSchema = z.object({
   NODE_ENV: nodeEnvSchema.default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
@@ -23,11 +47,15 @@ export const envSchema = z.object({
     .string()
     .regex(/^\d+(?:b|kb|mb)$/i, { error: 'Must be a byte size such as 100kb or 1mb' })
     .default('100kb'),
+  TRUST_PROXY: trustProxySchema,
   DATABASE_URL: z.string().min(1).optional(),
   MIGRATION_DATABASE_URL: z.string().min(1).optional(),
+  ADMIN_DATABASE_URL: z.string().min(1).optional(),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(120),
+  RATE_LIMIT_TENANT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(120),
+  RATE_LIMIT_API_KEY_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(60),
   MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(64),
 });
 

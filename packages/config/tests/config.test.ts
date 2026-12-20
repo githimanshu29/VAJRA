@@ -10,6 +10,14 @@ describe('@vajra/config', () => {
     expect(env.HOST).toBe('127.0.0.1');
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.REQUEST_BODY_LIMIT).toBe('100kb');
+    expect(env.TRUST_PROXY).toBe(false);
+  });
+
+  it('parses TRUST_PROXY explicitly and rejects invalid values', () => {
+    expect(loadEnv({ TRUST_PROXY: 'true' }).TRUST_PROXY).toBe(true);
+    expect(loadEnv({ TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(loadEnv({ TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
+    expect(() => loadEnv({ TRUST_PROXY: 'invalid' })).toThrow(ConfigValidationError);
   });
 
   it('fails fast on invalid env values without echoing secret values', () => {

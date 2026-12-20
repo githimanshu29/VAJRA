@@ -78,6 +78,13 @@ export async function authenticateApiKey(
     return { ok: false, reason: 'key_expired' };
   }
 
+  // Rotating keys require an explicit, unexpired grace period (fail closed if unset).
+  if (record.keyStatus === 'rotating') {
+    if (record.rotationExpiresAt === null || record.rotationExpiresAt.getTime() <= now.getTime()) {
+      return { ok: false, reason: 'key_expired' };
+    }
+  }
+
   if (!hasRequiredScopes(record.scopes, input.requiredScopes ?? [])) {
     return { ok: false, reason: 'insufficient_scope' };
   }

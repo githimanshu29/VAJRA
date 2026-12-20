@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { and, desc, eq, lt, or } from 'drizzle-orm';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -31,13 +32,51 @@ export interface BeginChatRequestInput {
   readonly apiKeyId: string;
   readonly correlationId: string;
   readonly idempotencyKey?: string | undefined;
+  readonly requestHash?: string | undefined;
   readonly model: string;
   readonly purpose?: string | undefined;
 }
 
 export type BeginChatRequestResult =
   | { readonly created: true; readonly requestId: string }
-  | { readonly created: false; readonly existingRequestId: string | null };
+  | {
+      readonly created: false;
+      readonly matched: true;
+      readonly existing: ProcessingRequestRecord;
+    }
+  | {
+      readonly created: false;
+      readonly matched: false;
+      readonly existingRequestId: string | null;
+    };
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeJson);
+  }
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    const sorted: Record<string, unknown> = {};
+    for (const [key, item] of entries) {
+      if (item !== undefined) {
+        sorted[key] = canonicalizeJson(item);
+      }
+    }
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Computes a deterministic SHA-256 fingerprint of a request payload without
+ * persisting raw prompts or personal information.
+ */
+export function computeRequestFingerprint(payload: unknown): string {
+  const canonical = JSON.stringify(canonicalizeJson(payload));
+  return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
 
 export interface PersistDecisionInput {
   readonly tenantId: string;
@@ -186,6 +225,7 @@ export function createPostgresSentinelRepository(pool: pg.Pool): SentinelReposit
               apiKeyId: input.apiKeyId,
               correlationId: input.correlationId,
               idempotencyKey: input.idempotencyKey ?? null,
+              requestHash: input.requestHash ?? null,
               status: 'received',
               model: input.model,
               purpose: input.purpose ?? null,
@@ -202,13 +242,29 @@ export function createPostgresSentinelRepository(pool: pg.Pool): SentinelReposit
         if (input.idempotencyKey !== undefined && getPgErrorCode(err) === '23505') {
           const existing = await withTenantTransaction(pool, input.tenantId, async ({ db }) => {
             const rows = await db
-              .select({ id: processingRequests.id })
+              .select()
               .from(processingRequests)
               .where(eq(processingRequests.idempotencyKey, input.idempotencyKey ?? ''))
               .limit(1);
             return rows[0];
           });
-          return { created: false, existingRequestId: existing?.id ?? null };
+          if (
+            existing !== undefined &&
+            input.requestHash !== undefined &&
+            existing.requestHash !== null &&
+            existing.requestHash === input.requestHash
+          ) {
+            return {
+              created: false,
+              matched: true,
+              existing: mapProcessingRequest(existing),
+            };
+          }
+          return {
+            created: false,
+            matched: false,
+            existingRequestId: existing?.id ?? null,
+          };
         }
         throw err;
       }

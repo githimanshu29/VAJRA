@@ -17,6 +17,7 @@ export const apiKeyLookupRecordSchema = z.strictObject({
   scopes: z.array(z.string().min(1)),
   keyStatus: apiKeyStatusSchema,
   expiresAt: z.date().nullable(),
+  rotationExpiresAt: z.date().nullable(),
   tenantStatus: authTenantStatusSchema,
   applicationStatus: authApplicationStatusSchema,
 });
