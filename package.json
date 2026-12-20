@@ -1,0 +1,48 @@
+{
+  "name": "vajra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VAJRA — DPDP-aligned AI privacy, security and governance gateway (technical prototype)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@vajra/api",
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --exclude \"**/*.property.test.ts\"",
+    "test:property": "vitest run packages/warden/tests/warden.property.test.ts",
+    "eval:smoke": "tsx packages/shieldbench/src/cli/smoke.ts",
+    "db:generate": "npm run db:generate --workspace=@vajra/database",
+    "db:migrate": "npm run db:migrate --workspace=@vajra/database",
+    "shield:daily": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:unit && npm run test:property && npm run eval:smoke"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.13.0",
+    "@types/pg": "^8.15.0",
+    "@types/supertest": "^7.2.0",
+    "@vitest/coverage-v8": "^5.0.0",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.0.0",
+    "fast-check": "^5.0.0",
+    "prettier": "^3.6.0",
+    "supertest": "^7.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.0.0"
+  }
+}

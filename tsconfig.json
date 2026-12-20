@@ -1,0 +1,12 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared-types" },
+    { "path": "./packages/config" },
+    { "path": "./packages/database" },
+    { "path": "./packages/warden" },
+    { "path": "./packages/testkit" },
+    { "path": "./apps/api" },
+    { "path": "./packages/shieldbench" }
+  ]
+}
