@@ -34,7 +34,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/shieldbench/src/cli/**/*.ts', 'apps/api/src/server.ts'],
+    files: [
+      'packages/shieldbench/src/cli/**/*.ts',
+      'apps/api/src/cli/**/*.ts',
+      'apps/api/src/server.ts',
+    ],
     rules: {
       'no-console': 'off',
     },

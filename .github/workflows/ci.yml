@@ -54,6 +54,27 @@ jobs:
       - name: Audit dependencies
         run: npm audit --audit-level=high
 
+  integration:
+    name: PostgreSQL + pgvector Integration & RLS Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Run Testcontainers integration tests
+        run: npm run test:integration
+
   secret-scan:
     name: Secret Scan (gitleaks)
     runs-on: ubuntu-latest

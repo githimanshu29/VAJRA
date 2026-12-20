@@ -25,6 +25,7 @@
     "test:property": "vitest run .property.test.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "eval:smoke": "tsx packages/shieldbench/src/cli/smoke.ts",
+    "openapi:generate": "tsx apps/api/src/cli/generate-openapi.ts",
     "db:generate": "npm run db:generate --workspace=@vajra/database",
     "db:migrate": "npm run db:migrate --workspace=@vajra/database",
     "shield:daily": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:unit && npm run test:property && npm run eval:smoke"
