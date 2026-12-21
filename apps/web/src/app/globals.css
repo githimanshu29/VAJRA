@@ -1,0 +1,234 @@
+@import 'tailwindcss';
+
+:root {
+  --paper-ground: #edf0ee;
+  --sheet-surface: #f8faf8;
+  --rail-surface: #e3e8e4;
+  --ink-primary: #162028;
+  --ink-secondary: #46535e;
+  --ink-tertiary: #56636d;
+  --rule-hairline: #c7d0ca;
+  --rule-strong: #9aa8a0;
+
+  --seal-cobalt: #1a4b84;
+  --seal-cobalt-soft: #e6eef7;
+  --seal-cobalt-ink: #f8faf8;
+  --seal-malachite: #166547;
+  --seal-malachite-soft: #e3f0ea;
+  --seal-ochre: #9a5607;
+  --seal-ochre-soft: #f6ede0;
+  --seal-oxblood: #962326;
+  --seal-oxblood-soft: #f6e6e6;
+
+  --acetate-bar: #162028;
+  --acetate-ink: #f8faf8;
+
+  --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-quint: cubic-bezier(0.19, 1, 0.22, 1);
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --paper-ground: #11161a;
+  --sheet-surface: #181f25;
+  --rail-surface: #0d1216;
+  --ink-primary: #e3e8e4;
+  --ink-secondary: #a2b0b8;
+  --ink-tertiary: #8c9ba4;
+  --rule-hairline: #27323b;
+  --rule-strong: #394854;
+
+  --seal-cobalt: #6fa3e0;
+  --seal-cobalt-soft: #162638;
+  --seal-cobalt-ink: #0f151b;
+  --seal-malachite: #58b891;
+  --seal-malachite-soft: #142a22;
+  --seal-ochre: #e1a352;
+  --seal-ochre-soft: #2e2112;
+  --seal-oxblood: #e07477;
+  --seal-oxblood-soft: #311718;
+
+  --acetate-bar: #e3e8e4;
+  --acetate-ink: #11161a;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper-ground);
+  --color-sheet: var(--sheet-surface);
+  --color-rail: var(--rail-surface);
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-rule: var(--rule-hairline);
+  --color-rule-strong: var(--rule-strong);
+  --color-cobalt: var(--seal-cobalt);
+  --color-cobalt-soft: var(--seal-cobalt-soft);
+  --color-malachite: var(--seal-malachite);
+  --color-malachite-soft: var(--seal-malachite-soft);
+  --color-ochre: var(--seal-ochre);
+  --color-ochre-soft: var(--seal-ochre-soft);
+  --color-oxblood: var(--seal-oxblood);
+  --color-oxblood-soft: var(--seal-oxblood-soft);
+
+  --font-sans: var(--font-golos), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-azeret-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--paper-ground);
+  color: var(--ink-primary);
+  font-family:
+    var(--font-golos),
+    var(--font-devanagari),
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: var(--seal-cobalt-soft);
+  color: var(--ink-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--seal-cobalt);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile button press */
+.vajra-press {
+  transition:
+    transform 140ms var(--ease-press),
+    background-color 140ms var(--ease-press),
+    border-color 140ms var(--ease-press),
+    color 140ms var(--ease-press);
+}
+
+.vajra-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vajra-hover-row:hover {
+    background-color: var(--rail-surface);
+  }
+}
+
+/* Right-hand inspector sheet transition */
+.vajra-sheet-backdrop {
+  transition: opacity 180ms var(--ease-out-quint);
+}
+
+.vajra-sheet-panel {
+  transition: transform 240ms var(--ease-drawer);
+}
+
+.vajra-sheet-panel[data-state='closed'] {
+  transition: transform 180ms var(--ease-drawer);
+  transform: translateX(100%);
+}
+
+/* Popover / tooltip spatial origin */
+.vajra-popover {
+  transform-origin: var(--radix-tooltip-content-transform-origin, top center);
+  transition:
+    opacity 160ms var(--ease-press),
+    transform 160ms var(--ease-press);
+}
+
+.vajra-popover[data-state='closed'] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.vajra-popover[data-state='delayed-open'],
+.vajra-popover[data-state='instant-open'],
+.vajra-popover[data-state='open'] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Solid acetate redaction bar */
+.acetate-bar {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  background-color: var(--acetate-bar);
+  color: var(--acetate-ink);
+  border-radius: 2px;
+  padding: 0 5px;
+  margin: 0 2px;
+  line-height: 1.45;
+  cursor: pointer;
+  border: 1px solid var(--acetate-bar);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition:
+    background-color 140ms var(--ease-press),
+    color 140ms var(--ease-press),
+    border-color 140ms var(--ease-press);
+}
+
+.acetate-bar[data-revealed='true'] {
+  background-color: var(--seal-malachite-soft);
+  color: var(--seal-malachite);
+  border-color: var(--seal-malachite);
+}
+
+/* Hold-to-confirm sweep */
+.hold-sweep {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 200ms ease-out;
+}
+
+.hold-sweep[data-holding='true'] {
+  clip-path: inset(0 0% 0 0);
+  transition: clip-path 1200ms linear;
+}
+
+/* Minimal mineral scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--paper-ground);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

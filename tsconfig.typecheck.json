@@ -34,5 +34,6 @@
     "vitest.config.ts",
     "vitest.integration.config.ts",
     "vitest.mutation.config.ts"
-  ]
+  ],
+  "exclude": ["apps/web", "apps/web/**"]
 }
