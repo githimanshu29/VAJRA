@@ -6,7 +6,10 @@ import { bootstrapDatabase, readPhase1SqlFile, withTenantTransaction } from '@va
 import {
   createLocalHashEmbeddingProvider,
   createPostgresLexiconIngestor,
+  createPostgresLexiconRetriever,
+  EmbeddingModelMismatchError,
   PolicyVersionConflictError,
+  verifyCitations,
 } from '@vajra/lexicon';
 
 const { Pool } = pg;
@@ -117,5 +120,208 @@ describe('@vajra/lexicon PostgreSQL ingestion (Testcontainers)', () => {
       const rows = await client.query('SELECT id FROM public.policy_chunks;');
       expect(rows.rows).toHaveLength(0);
     });
+  });
+
+  it('retrieves strictly authorized current approved passages across sparse, dense, and hybrid RRF', async () => {
+    const provider = createLocalHashEmbeddingProvider();
+    const ingestor = createPostgresLexiconIngestor({
+      pool: migrationPool,
+      embeddingProvider: provider,
+      maxChildChars: 130,
+      childOverlapChars: 20,
+    });
+    const retriever = createPostgresLexiconRetriever({
+      pool: appPool,
+      embeddingProvider: provider,
+    });
+
+    // Approved active v2 for Tenant A (with parent + children).
+    const active = await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'deletion-saga-policy',
+      title: 'Deletion Saga Policy',
+      jurisdiction: 'IN',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/deletion-v2.md',
+      sourceType: 'markdown',
+      versionNumber: 2,
+      status: 'approved',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      approvedAt: '2025-12-20T00:00:00.000Z',
+      content: `# Erasure Workflow\n${'Authorized erasure jobs delete token mappings and vector embeddings idempotently across stores. '.repeat(3)}`,
+    });
+
+    // Stale/unauthorized variants that MUST NEVER leak into default retrieval:
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'deletion-saga-policy',
+      title: 'Deletion Saga Policy',
+      jurisdiction: 'IN',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/deletion-v1.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'superseded',
+      effectiveFrom: '2024-01-01T00:00:00.000Z',
+      effectiveUntil: '2025-12-31T00:00:00.000Z',
+      content: '# Old Erasure\nLegacy erasure retention allows unlimited archive copies.',
+    });
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'future-draft-policy',
+      title: 'Future Draft Policy',
+      jurisdiction: 'IN',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/future-draft.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'draft',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      content: '# Draft Erasure\nDraft erasure exception for testing.',
+    });
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'future-approved-policy',
+      title: 'Future Approved Policy',
+      jurisdiction: 'IN',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/future-approved.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'approved',
+      effectiveFrom: '2030-01-01T00:00:00.000Z',
+      approvedAt: '2026-01-01T00:00:00.000Z',
+      content: '# Future Erasure\nFuture effective erasure amendment.',
+    });
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'confidential-board-policy',
+      title: 'Confidential Board Policy',
+      jurisdiction: 'IN',
+      classification: 'confidential',
+      sourceUri: 'policy://synthetic/confidential.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'approved',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      approvedAt: '2025-12-20T00:00:00.000Z',
+      content: '# Confidential Erasure\nRestricted board erasure override.',
+    });
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_A,
+      slug: 'eu-jurisdiction-policy',
+      title: 'EU Policy',
+      jurisdiction: 'EU',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/eu.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'approved',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      approvedAt: '2025-12-20T00:00:00.000Z',
+      content: '# EU Erasure\nEuropean erasure mandate.',
+    });
+    await ingestor.ingestPolicy({
+      tenantId: TENANT_B,
+      slug: 'tenant-b-secret-policy',
+      title: 'Tenant B Erasure Policy',
+      jurisdiction: 'IN',
+      classification: 'internal',
+      sourceUri: 'policy://synthetic/tenant-b.md',
+      sourceType: 'markdown',
+      versionNumber: 1,
+      status: 'approved',
+      effectiveFrom: '2026-01-01T00:00:00.000Z',
+      approvedAt: '2025-12-20T00:00:00.000Z',
+      content: '# Tenant B Erasure\nSecret Tenant B erasure procedure.',
+    });
+
+    const baseQuery = {
+      tenantId: TENANT_A,
+      query: 'erasure token mappings vector embeddings',
+      asOf: '2026-06-01T00:00:00.000Z',
+      jurisdiction: 'IN',
+      embeddingModel: provider.metadata.embeddingModel,
+      embeddingVersion: provider.metadata.embeddingVersion,
+      topK: 5,
+    };
+
+    const sparse = await retriever.retrieve({ ...baseQuery, mode: 'sparse_fts' });
+    const dense = await retriever.retrieve({ ...baseQuery, mode: 'dense_vector' });
+    const hybrid = await retriever.retrieve({
+      ...baseQuery,
+      mode: 'hybrid_rrf',
+      expandParent: true,
+      rerank: 'lexical_overlap',
+    });
+
+    const forbiddenSlugs = new Set([
+      'future-draft-policy',
+      'future-approved-policy',
+      'confidential-board-policy',
+      'eu-jurisdiction-policy',
+      'tenant-b-secret-policy',
+    ]);
+    for (const res of [sparse, dense, hybrid]) {
+      expect(res.passages.length).toBeGreaterThan(0);
+      expect(res.latencyMs).toBeGreaterThanOrEqual(0);
+      expect(res.passages[0]?.documentSlug).toBe('deletion-saga-policy');
+      expect(res.passages.every((p) => !forbiddenSlugs.has(p.documentSlug))).toBe(true);
+      expect(
+        res.passages
+          .filter((p) => p.documentSlug === 'deletion-saga-policy')
+          .every((p) => p.versionId === active.versionId),
+      ).toBe(true);
+      expect(res.passages.every((p) => p.jurisdiction === 'IN')).toBe(true);
+      expect(res.passages.every((p) => p.classification !== 'confidential')).toBe(true);
+    }
+
+    // Parent context expanded without returning duplicate parent chunk rows.
+    const top = hybrid.passages[0];
+    if (top === undefined) {
+      throw new Error('Expected at least one hybrid passage.');
+    }
+    expect(top.parentContent).not.toBeNull();
+    expect(hybrid.passages.every((p) => p.parentChunkId !== null)).toBe(true);
+
+    // Citation verification passes on exact quote from authorized passage, rejects forged hash.
+    const okCite = verifyCitations(
+      [
+        {
+          chunkId: top.chunkId,
+          versionId: top.versionId,
+          sourceHash: top.sourceHash,
+          quote: top.content.slice(0, 30),
+        },
+      ],
+      hybrid.passages,
+    );
+    expect(okCite.valid).toBe(true);
+
+    const forgedCite = verifyCitations(
+      [
+        {
+          chunkId: top.chunkId,
+          versionId: top.versionId,
+          sourceHash: 'f'.repeat(64),
+          quote: top.content.slice(0, 30),
+        },
+      ],
+      hybrid.passages,
+    );
+    expect(forgedCite.valid).toBe(false);
+
+    // Explicit confidential classification opt-in returns the confidential doc.
+    const conf = await retriever.retrieve({
+      ...baseQuery,
+      query: 'confidential board erasure override',
+      classifications: ['confidential'],
+    });
+    expect(conf.passages.some((p) => p.documentSlug === 'confidential-board-policy')).toBe(true);
+
+    // Embedding model mismatch fails closed.
+    await expect(
+      retriever.retrieve({ ...baseQuery, embeddingModel: 'other-model' }),
+    ).rejects.toBeInstanceOf(EmbeddingModelMismatchError);
   });
 });
