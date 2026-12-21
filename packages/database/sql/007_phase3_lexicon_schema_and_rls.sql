@@ -158,3 +158,28 @@ DROP POLICY IF EXISTS policy_embeddings_select ON public.policy_embeddings;
 CREATE POLICY policy_embeddings_select ON public.policy_embeddings
   FOR SELECT TO app_runtime, worker_runtime
   USING (tenant_id = public.vajra_current_tenant_id());
+
+-- Controlled ingestion policies for migration_owner (still subject to FORCE RLS & tenant binding).
+DROP POLICY IF EXISTS policy_documents_owner_all ON public.policy_documents;
+CREATE POLICY policy_documents_owner_all ON public.policy_documents
+  FOR ALL TO migration_owner
+  USING (tenant_id = public.vajra_current_tenant_id())
+  WITH CHECK (tenant_id = public.vajra_current_tenant_id());
+
+DROP POLICY IF EXISTS policy_versions_owner_all ON public.policy_versions;
+CREATE POLICY policy_versions_owner_all ON public.policy_versions
+  FOR ALL TO migration_owner
+  USING (tenant_id = public.vajra_current_tenant_id())
+  WITH CHECK (tenant_id = public.vajra_current_tenant_id());
+
+DROP POLICY IF EXISTS policy_chunks_owner_all ON public.policy_chunks;
+CREATE POLICY policy_chunks_owner_all ON public.policy_chunks
+  FOR ALL TO migration_owner
+  USING (tenant_id = public.vajra_current_tenant_id())
+  WITH CHECK (tenant_id = public.vajra_current_tenant_id());
+
+DROP POLICY IF EXISTS policy_embeddings_owner_all ON public.policy_embeddings;
+CREATE POLICY policy_embeddings_owner_all ON public.policy_embeddings
+  FOR ALL TO migration_owner
+  USING (tenant_id = public.vajra_current_tenant_id())
+  WITH CHECK (tenant_id = public.vajra_current_tenant_id());

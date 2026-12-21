@@ -13,6 +13,7 @@ export default defineConfig({
       '@vajra/pii-engine': path.resolve(rootDir, 'packages/pii-engine/src/index.ts'),
       '@vajra/vault': path.resolve(rootDir, 'packages/vault/src/index.ts'),
       '@vajra/warden': path.resolve(rootDir, 'packages/warden/src/index.ts'),
+      '@vajra/lexicon': path.resolve(rootDir, 'packages/lexicon/src/index.ts'),
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
