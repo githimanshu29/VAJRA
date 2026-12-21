@@ -8,7 +8,7 @@ import {
   type CortexModelAdapter,
 } from '@vajra/cortex';
 import { inspectChatMessages } from '@vajra/pii-engine';
-import type { DecisionLevel, RetrievedPassage } from '@vajra/shared-types';
+import type { CortexBudget, DecisionLevel, RetrievedPassage } from '@vajra/shared-types';
 import { decisionRank, evaluateDeterministicPolicy } from '@vajra/warden';
 import {
   computeCortexEvalCorpusHash,
@@ -109,6 +109,7 @@ export interface RunThreeArmOptions {
   readonly inputCostPer1kUsd?: number | undefined;
   readonly outputCostPer1kUsd?: number | undefined;
   readonly experimentId?: string | undefined;
+  readonly budget?: Partial<CortexBudget> | undefined;
 }
 
 function summarizeArm(
@@ -275,6 +276,7 @@ export async function runThreeArmCortexComparison(
       state,
       adapter: options.adapter,
       toolGateway: makeGw(),
+      budget: options.budget,
     });
     armBPreds.push({
       id: entry.id,
@@ -293,6 +295,7 @@ export async function runThreeArmCortexComparison(
       state,
       adapter: options.adapter,
       toolGateway: makeGw(),
+      budget: options.budget,
     });
     armCPreds.push({
       id: entry.id,

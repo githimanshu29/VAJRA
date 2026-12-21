@@ -117,6 +117,7 @@ if (mode === 'record-synthetic-fixture') {
       inputCostPer1kUsd: liveCfg.inputCostPer1kUsd,
       outputCostPer1kUsd: liveCfg.outputCostPer1kUsd,
       experimentId: `live-${liveCfg.model}`,
+      budget: { maxWallClockMs: 20_000, maxRetries: 1, maxTokens: 8_192 },
     });
     console.log(JSON.stringify(report, null, 2));
   } else {
@@ -128,7 +129,7 @@ if (mode === 'record-synthetic-fixture') {
         adapter: createOpenAiCompatibleCortexAdapter({
           baseUrl: process.env['GROQ_BASE_URL'] ?? 'https://api.groq.com/openai/v1',
           apiKey: process.env['GROQ_API_KEY'],
-          model: process.env['GROQ_MODEL'] ?? 'llama-3.3-70b-versatile',
+          model: process.env['GROQ_MODEL'] ?? 'qwen/qwen3.8-27b',
           promptVersion,
           timeoutMs: Number(process.env['LLM_PROVIDER_TIMEOUT_MS'] ?? '15000'),
         }),
@@ -164,6 +165,7 @@ if (mode === 'record-synthetic-fixture') {
         inputCostPer1kUsd: 0,
         outputCostPer1kUsd: 0,
         experimentId: `live-${failoverAdapters.map((a) => a.id).join('-')}`,
+        budget: { maxWallClockMs: 20_000, maxRetries: 1, maxTokens: 8_192 },
       });
       console.log(JSON.stringify(report, null, 2));
     }

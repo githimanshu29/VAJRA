@@ -77,7 +77,7 @@ export const envSchema = z.object({
   // Multi-provider Groq + Gemini configuration (free-tier friendly failover + UI selection).
   GROQ_API_KEY: z.string().min(1).optional(),
   GROQ_BASE_URL: z.url().default('https://api.groq.com/openai/v1'),
-  GROQ_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+  GROQ_MODEL: z.string().min(1).default('qwen/qwen3.8-27b'),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta/openai/'),
   GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
