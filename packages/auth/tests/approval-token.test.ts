@@ -117,5 +117,78 @@ describe('@vajra/auth Ed25519 approval tokens (ADR-0006)', () => {
       ok: false,
       reason: 'invalid_format',
     });
+
+    // Wrong segment count, invalid base64url chars, and corrupt JSON rejected.
+    expect(verifier.verify(`${headerSeg}.${payloadSeg}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    expect(verifier.verify(`${headerSeg}.${payloadSeg}.${sigSeg}.extra`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    expect(verifier.verify(`${headerSeg}.${payloadSeg}.bad!sig`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    expect(verifier.verify(`bad!hdr.${payloadSeg}.${sigSeg}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    const badJsonSeg = Buffer.from('{not-json', 'utf8').toString('base64url');
+    expect(verifier.verify(`${badJsonSeg}.${payloadSeg}.${sigSeg}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    expect(verifier.verify(`${headerSeg}.${badJsonSeg}.${sigSeg}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    // Exact typ + kid mismatch rejected.
+    const wrongTypHeader = Buffer.from(
+      JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: 'k1' }),
+    ).toString('base64url');
+    expect(verifier.verify(`${wrongTypHeader}.${payloadSeg}.${sigSeg}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+
+    // Exact SHA-256 hex digest check on nonce hashing and valid-signature invalid-claims rejection.
+    expect(hashApprovalNonce(nonce)).toBe(
+      crypto.createHash('sha256').update(nonce, 'utf8').digest('hex'),
+    );
+    const badClaimsPayload = Buffer.from(JSON.stringify({ approvalId: 'not-a-uuid' })).toString(
+      'base64url',
+    );
+    const badClaimsInput = `${headerSeg}.${badClaimsPayload}`;
+    const badClaimsSig = crypto
+      .sign(null, Buffer.from(badClaimsInput, 'utf8'), crypto.createPrivateKey(key1.privateKeyPem))
+      .toString('base64url');
+    expect(verifier.verify(`${badClaimsInput}.${badClaimsSig}`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_format',
+    });
+    // Truncated signature rejected as invalid_signature.
+    expect(verifier.verify(`${headerSeg}.${payloadSeg}.AAAA`, now)).toEqual({
+      ok: false,
+      reason: 'invalid_signature',
+    });
+  });
+
+  it('rejects empty activeKeyId and non-Ed25519 keys on signer and verifier construction', () => {
+    const edPair = generateEd25519Pair();
+    const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const ecPriv = ecPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const ecPub = ecPair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+
+    expect(() =>
+      createApprovalTokenSigner({ activeKeyId: '', privateKeyPem: edPair.privateKeyPem }),
+    ).toThrow('activeKeyId must not be empty.');
+    expect(() => createApprovalTokenSigner({ activeKeyId: 'k1', privateKeyPem: ecPriv })).toThrow(
+      'Approval signing key must be Ed25519.',
+    );
+    expect(() => createApprovalTokenVerifier({ publicKeysByKid: { k1: ecPub } })).toThrow(
+      'Approval public key k1 must be Ed25519.',
+    );
   });
 });

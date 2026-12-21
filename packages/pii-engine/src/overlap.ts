@@ -93,18 +93,52 @@ function spansOverlap(a: PiiFinding, b: PiiFinding): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
+const BUCKET_SHIFT = 6; // 64 UTF-16 code units per bucket.
+
 /**
  * Resolves overlapping findings deterministically and returns a pairwise
  * non-overlapping list sorted ascending by original UTF-16 `start` offset.
+ * Uses 64-unit interval buckets so dense payloads stay O(M log M) instead of O(M^2).
  */
 export function resolveOverlaps(candidates: readonly PiiFinding[]): PiiFinding[] {
+  if (candidates.length <= 1) {
+    return [...candidates];
+  }
   const ordered = [...candidates].sort(compareCandidates);
   const accepted: PiiFinding[] = [];
+  const buckets = new Map<number, PiiFinding[]>();
 
   for (const candidate of ordered) {
-    const overlapsExisting = accepted.some((existing) => spansOverlap(existing, candidate));
+    const firstBucket = candidate.start >> BUCKET_SHIFT;
+    const lastBucket = (candidate.end - 1) >> BUCKET_SHIFT;
+    let overlapsExisting = false;
+
+    for (let b = firstBucket; b <= lastBucket; b += 1) {
+      const bucket = buckets.get(b);
+      if (bucket === undefined) {
+        continue;
+      }
+      for (const existing of bucket) {
+        if (spansOverlap(existing, candidate)) {
+          overlapsExisting = true;
+          break;
+        }
+      }
+      if (overlapsExisting) {
+        break;
+      }
+    }
+
     if (!overlapsExisting) {
       accepted.push(candidate);
+      for (let b = firstBucket; b <= lastBucket; b += 1) {
+        let bucket = buckets.get(b);
+        if (bucket === undefined) {
+          bucket = [];
+          buckets.set(b, bucket);
+        }
+        bucket.push(candidate);
+      }
     }
   }
 

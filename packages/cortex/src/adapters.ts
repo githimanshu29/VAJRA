@@ -11,14 +11,45 @@ import {
 import { maxRestriction } from '@vajra/warden';
 import type { CortexToolGateway } from './tool-gateway.js';
 
+export type CortexErrorClass =
+  'none' | 'recoverable_model' | 'security_boundary' | 'execution_failure';
+
+export class CortexAdapterError extends Error {
+  public readonly errorClass: Exclude<CortexErrorClass, 'none'>;
+  public readonly retryable: boolean;
+  public readonly safeCode: string;
+
+  constructor(
+    errorClass: Exclude<CortexErrorClass, 'none'>,
+    safeCode: string,
+    message: string,
+    retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'CortexAdapterError';
+    this.errorClass = errorClass;
+    this.safeCode = safeCode;
+    this.retryable = retryable;
+  }
+}
+
 export interface CortexAgentCallResult {
   readonly output: unknown;
   readonly tokensUsed: number;
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
+  readonly provider?: string | undefined;
+  readonly model?: string | undefined;
+  readonly latencyMs?: number | undefined;
+  readonly retryCount?: number | undefined;
+  readonly fromCassette?: boolean | undefined;
 }
 
 export interface CortexAdapterContext {
   readonly state: CortexSanitizedState;
   readonly toolGateway: CortexToolGateway;
+  readonly signal?: AbortSignal | undefined;
+  readonly repairHint?: string | undefined;
 }
 
 export interface CortexRemediationContext extends CortexAdapterContext {
@@ -77,6 +108,11 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
 
       return Promise.resolve({
         tokensUsed: 64,
+        inputTokens: 48,
+        outputTokens: 16,
+        provider: 'vajra-offline',
+        model: 'vajra-cortex-deterministic@1.0.0',
+        fromCassette: false,
         output: {
           agentId: 'classifier',
           taskCategory,
@@ -132,6 +168,11 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
 
       return {
         tokensUsed: 96,
+        inputTokens: 64,
+        outputTokens: 32,
+        provider: 'vajra-offline',
+        model: 'vajra-cortex-deterministic@1.0.0',
+        fromCassette: false,
         output: {
           agentId: 'policy_analyst',
           citations,
@@ -143,7 +184,7 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
     },
 
     async runRiskAssessor({ state, toolGateway }): Promise<CortexAgentCallResult> {
-      let hasActiveConsent = state.consentSummary.hasActiveConsent;
+      let consent = state.consentSummary;
       if (state.registeredPurpose !== null && state.dataPrincipalRef !== null) {
         const consentRes = await toolGateway.invoke('risk_assessor', 'consent_lookup', {
           purpose: state.registeredPurpose,
@@ -151,41 +192,116 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
         if (consentRes.ok) {
           const parsed = consentLookupToolOutputSchema.safeParse(consentRes.data);
           if (parsed.success) {
-            hasActiveConsent = parsed.data.hasActiveConsent;
+            consent = parsed.data;
           }
         }
       }
 
+      const consentStatus =
+        consent.consentStatus ??
+        (consent.hasActiveConsent === true
+          ? 'granted'
+          : consent.hasActiveConsent === false
+            ? 'withdrawn'
+            : 'missing');
+      const consentRequired = consent.consentRequiredForPurpose !== false;
+
       const riskFactors: string[] = [];
+      const riskContributions: { feature: string; delta: number; reason: string }[] = [
+        { feature: 'base_prior', delta: 0.05, reason: 'Baseline contextual risk prior.' },
+      ];
       let riskScore = 0.05;
+
+      const addContribution = (feature: string, delta: number, reason: string): void => {
+        riskScore += delta;
+        riskFactors.push(feature);
+        riskContributions.push({ feature, delta, reason });
+      };
+
       const hasRestrictedValid = state.findingSummaries.some(
         (f) => f.sensitivity === 'restricted' && f.validationStatus === 'valid',
       );
       const hasActionable = state.findingSummaries.some(
         (f) => f.confidenceTier === 'confirmed' || f.confidenceTier === 'probable',
       );
-      const hasInvalid = state.findingSummaries.some((f) => f.validationStatus === 'invalid');
+      const hasProbableInvalid = state.findingSummaries.some(
+        (f) => f.validationStatus === 'invalid' && f.confidenceTier === 'probable',
+      );
+      const hasPossibleOnlyInvalid =
+        !hasActionable &&
+        !hasProbableInvalid &&
+        state.findingSummaries.some(
+          (f) => f.validationStatus === 'invalid' && f.confidenceTier === 'possible',
+        );
+      const hasObfuscationFinding = state.obfuscationDetected && state.findingSummaries.length > 0;
 
       if (hasRestrictedValid) {
-        riskScore += 0.9;
-        riskFactors.push('restricted_identifier_valid');
+        addContribution(
+          'restricted_identifier_valid',
+          0.9,
+          'Format/checksum-validated restricted identifier present (hard policy independent).',
+        );
       }
-      if (state.obfuscationDetected && state.findingSummaries.length > 0) {
-        riskScore += 0.5;
-        riskFactors.push('evasion_signal_with_finding');
+      if (hasObfuscationFinding) {
+        addContribution(
+          'evasion_signal_with_finding',
+          0.5,
+          'Suspicious evasion signal co-occurs with a detected identifier.',
+        );
       }
       if (hasActionable) {
-        riskScore += 0.25;
-        riskFactors.push('actionable_pii_present');
+        addContribution(
+          'actionable_pii_present',
+          0.25,
+          'Confirmed or probable actionable PII detected.',
+        );
       }
-      if (hasInvalid) {
-        riskScore += 0.2;
-        riskFactors.push('ambiguous_invalid_checksum');
+      if (hasProbableInvalid) {
+        addContribution(
+          'probable_invalid_checksum',
+          0.2,
+          'Context-cued identifier failed checksum validation (likely typo or partial PII).',
+        );
+      } else if (hasPossibleOnlyInvalid) {
+        riskContributions.push({
+          feature: 'possible_ambiguous_candidate',
+          delta: 0.05,
+          reason:
+            'Weak uncued candidate (e.g. invoice/order digits); informational only and below redaction threshold.',
+        });
+        riskScore += 0.05;
       }
-      if (hasActiveConsent === false) {
-        riskScore += 0.2;
-        riskFactors.push('consent_not_active');
+
+      // Separate consent states: never treat missing consent or legal-obligation purposes
+      // as a universal violation when no actionable/evasive PII is present.
+      if (consentStatus === 'not_required') {
+        riskContributions.push({
+          feature: 'consent_not_required',
+          delta: 0,
+          reason: 'Registered purpose configuration does not require consent.',
+        });
+      } else if (
+        (consentStatus === 'withdrawn' || consentStatus === 'expired') &&
+        consentRequired &&
+        (hasActionable || hasObfuscationFinding)
+      ) {
+        addContribution(
+          'consent_withdrawn_or_expired',
+          0.2,
+          `Consent is ${consentStatus} for a consent-required purpose with actionable/evasive data.`,
+        );
+      } else if (
+        consentStatus === 'missing' &&
+        consent.consentRequiredForPurpose === true &&
+        hasActionable
+      ) {
+        addContribution(
+          'consent_missing_unverified',
+          0.15,
+          'Consent record is missing for a purpose explicitly configured to require consent.',
+        );
       }
+
       riskScore = Math.min(1, Math.round(riskScore * 100) / 100);
 
       const riskLevel =
@@ -208,11 +324,17 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
 
       return {
         tokensUsed: 80,
+        inputTokens: 56,
+        outputTokens: 24,
+        provider: 'vajra-offline',
+        model: 'vajra-cortex-deterministic@1.0.0',
+        fromCassette: false,
         output: {
           agentId: 'risk_assessor',
           riskScore,
           riskLevel,
           riskFactors,
+          riskContributions,
           recommendedDecision: maxRestriction(state.baseDecision, [suggested]),
         },
       };
@@ -233,6 +355,11 @@ export function createDeterministicCortexAdapter(): CortexModelAdapter {
 
       return Promise.resolve({
         tokensUsed: 64,
+        inputTokens: 40,
+        outputTokens: 24,
+        provider: 'vajra-offline',
+        model: 'vajra-cortex-deterministic@1.0.0',
+        fromCassette: false,
         output: {
           agentId: 'remediation',
           recommendedDecision: recommended,

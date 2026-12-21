@@ -57,11 +57,25 @@ export const envSchema = z.object({
   RATE_LIMIT_TENANT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(120),
   RATE_LIMIT_API_KEY_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(60),
   MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(64),
+  MAX_INSPECTION_CHARS: z.coerce.number().int().min(1_000).max(1_000_000).default(120_000),
+  PII_WORKER_POOL_SIZE: z.coerce.number().int().min(1).max(16).default(2),
+  PII_WORKER_QUEUE_SIZE: z.coerce.number().int().min(1).max(256).default(32),
+  PII_WORKER_TIMEOUT_MS: z.coerce.number().int().min(50).max(10_000).default(1_000),
   // Opt-in short-TTL verified API key cache (0 = disabled for instant revocation).
   AUTH_CACHE_TTL_MS: z.coerce.number().int().min(0).max(300_000).default(0),
   AUTH_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(100_000).default(10_000),
   // Optional >=32-byte secret for keying tenant-scoped HMAC-SHA256 data_principal_ref pseudonyms.
   PRINCIPAL_REF_SECRET: z.string().min(32).optional(),
+  // Optional vendor-independent live LLM adapter config for Cortex (never committed).
+  CORTEX_LLM_BASE_URL: z.url().optional(),
+  CORTEX_LLM_API_KEY: z.string().min(1).optional(),
+  CORTEX_LLM_MODEL: z.string().min(1).optional(),
+  CORTEX_LLM_PROMPT_VERSION: z.string().min(1).optional(),
+  CORTEX_LLM_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).optional(),
+  CORTEX_LLM_INPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
+  CORTEX_LLM_OUTPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
+  LANGSMITH_API_KEY: z.string().min(1).optional(),
+  LANGSMITH_PROJECT: z.string().min(1).optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

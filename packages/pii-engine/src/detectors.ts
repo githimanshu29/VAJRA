@@ -15,7 +15,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.3.0';
+export const PII_ENGINE_VERSION = '0.4.0';
 
 function stripAllowedSeparators(value: string): string {
   return value.replace(/[ \t\u00A0-]+/g, '');
@@ -85,7 +85,8 @@ interface DetectorSpec {
   readonly detectorId: string;
   readonly entityType: PiiEntityType;
   readonly sensitivity: PiiSensitivity;
-  readonly createPattern: () => RegExp;
+  readonly pattern: RegExp;
+  readonly requires: 'digit' | 'at';
   readonly captureGroup: number;
   readonly evaluate: (
     matched: string,
@@ -113,8 +114,9 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_gstin',
     entityType: 'IN_GSTIN',
     sensitivity: 'high',
-    createPattern: () =>
+    pattern:
       /(?<![A-Za-z0-9])(\d{2}[ \t-]{0,2}[A-Za-z]{5}[ \t-]{0,2}\d{4}[ \t-]{0,2}[A-Za-z][ \t-]{0,2}[1-9A-Za-z][ \t-]{0,2}Z[ \t-]{0,2}[0-9A-Za-z])(?![A-Za-z0-9])/gi,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) => {
       const compact = stripAllowedSeparators(matched);
@@ -136,8 +138,9 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'high',
     // Flat linear patterns: contiguous/segment-spaced (5-4-1) OR single-char spaced (no nested quantifiers).
     // Trailing (?!-[A-Za-z]) prevents prose like "alpha 2026 x-ray" from matching.
-    createPattern: () =>
+    pattern:
       /(?<![A-Za-z0-9])([A-Za-z]{5}[ \t-]{0,2}\d{4}[ \t-]{0,2}[A-Za-z]|(?:[A-Za-z][ \t-]){4}[A-Za-z][ \t-](?:\d[ \t-]){3}\d[ \t-][A-Za-z])(?![A-Za-z0-9])(?!-[A-Za-z])/gi,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) => {
       const compact = stripAllowedSeparators(matched);
@@ -157,7 +160,8 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_aadhaar',
     entityType: 'IN_AADHAAR',
     sensitivity: 'restricted',
-    createPattern: () => /(?<!\d)([2-9]\d{3}(?:[\s-]\d{4}){2}|[2-9]\d{11})(?!\d)/g,
+    pattern: /(?<!\d)([2-9]\d{3}(?:[\s-]\d{4}){2}|[2-9]\d{11})(?!\d)/g,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) =>
       isValidAadhaarLike(matched)
@@ -170,8 +174,8 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_ifsc',
     entityType: 'IN_IFSC',
     sensitivity: 'high',
-    createPattern: () =>
-      /(?<![A-Za-z0-9])([A-Za-z]{4}[ \t-]{0,2}0[ \t-]{0,2}[A-Za-z0-9]{6})(?![A-Za-z0-9])/gi,
+    pattern: /(?<![A-Za-z0-9])([A-Za-z]{4}[ \t-]{0,2}0[ \t-]{0,2}[A-Za-z0-9]{6})(?![A-Za-z0-9])/gi,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) => {
       const compact = stripAllowedSeparators(matched);
@@ -192,8 +196,9 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     entityType: 'IN_BANK_ACCOUNT',
     sensitivity: 'restricted',
     // Require nearby banking cue word (incl. Hinglish "khata") to curb order-ID false positives.
-    createPattern: () =>
+    pattern:
       /(?<![A-Za-z])(?:account|acct|a\/c|acc(?:\s*no)?|bank\s*(?:account|acc|a\/c|no)|khata)(?:\s*(?:number|no|num|#))?[\s:=#-]{0,6}(\d{9,18})(?!\d)/gi,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: () => ({
       validationStatus: 'unknown',
@@ -205,8 +210,9 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.email',
     entityType: 'EMAIL',
     sensitivity: 'high',
-    createPattern: () =>
+    pattern:
       /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24})(?![A-Za-z0-9-])/g,
+    requires: 'at',
     captureGroup: 1,
     evaluate: () => ({
       validationStatus: 'valid',
@@ -218,11 +224,11 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_upi',
     entityType: 'IN_UPI',
     sensitivity: 'high',
-    createPattern: () =>
-      new RegExp(
-        `(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{2,64}@(?:${UPI_PSP_HANDLES}))(?![A-Za-z0-9-])(?!\\.[A-Za-z0-9])`,
-        'gi',
-      ),
+    pattern: new RegExp(
+      `(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{2,64}@(?:${UPI_PSP_HANDLES}))(?![A-Za-z0-9-])(?!\\.[A-Za-z0-9])`,
+      'gi',
+    ),
+    requires: 'at',
     captureGroup: 1,
     evaluate: () => ({
       validationStatus: 'valid',
@@ -234,8 +240,9 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_phone',
     entityType: 'IN_PHONE',
     sensitivity: 'high',
-    createPattern: () =>
+    pattern:
       /(?<![A-Za-z0-9])((?:(?:\+?91[\s-]?)|0)?(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{9}))(?![A-Za-z0-9])/g,
+    requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) =>
       isValidIndianPhoneDigits(matched)
@@ -252,18 +259,44 @@ function findCaptureStart(match: RegExpExecArray, captureValue: string): number 
   return relativeIndex >= 0 ? match.index + relativeIndex : match.index;
 }
 
+function hasAsciiDigit(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Runs all deterministic structured PII detectors against a single inspection view
  * and maps every match back to original UTF-16 offsets without storing raw values.
+ * Uses precompiled regexes and O(N) character guards (`@` / ASCII digit) to eliminate
+ * redundant compilation and unnecessary full-text passes.
  */
 export function runDetectorsOnView(view: InspectionView): PiiFinding[] {
+  const text = view.text;
+  const hasDigit = hasAsciiDigit(text);
+  const hasAt = text.includes('@');
+  if (!hasDigit && !hasAt) {
+    return [];
+  }
+
   const findings: PiiFinding[] = [];
   const penalty = VIEW_CONFIDENCE_PENALTY[view.id];
 
   for (const detector of STRUCTURED_DETECTORS) {
-    const pattern = detector.createPattern();
+    if (detector.requires === 'digit' && !hasDigit) {
+      continue;
+    }
+    if (detector.requires === 'at' && !hasAt) {
+      continue;
+    }
+    const pattern = detector.pattern;
+    pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = pattern.exec(view.text)) !== null) {
+    while ((match = pattern.exec(text)) !== null) {
       const captured = match[detector.captureGroup];
       if (captured === undefined || captured.length === 0) {
         continue;
@@ -271,7 +304,7 @@ export function runDetectorsOnView(view: InspectionView): PiiFinding[] {
       const viewStart = findCaptureStart(match, captured);
       const viewEnd = viewStart + captured.length;
       const originalSpan = mapViewSpanToOriginal(view, viewStart, viewEnd);
-      const hasCue = hasContextCueBefore(view.text, viewStart, detector.entityType);
+      const hasCue = hasContextCueBefore(text, viewStart, detector.entityType);
       const evaluation = detector.evaluate(captured, hasCue);
 
       findings.push({

@@ -30,6 +30,12 @@ import {
 import { applyMonotonicRecommendations, maxRestriction } from '@vajra/warden';
 import { z } from 'zod';
 import type { CortexModelAdapter } from './adapters.js';
+import { isOverBudget, isStepBudgetExhausted } from './budget.js';
+import {
+  decisionForFailure,
+  invokeValidatedAgentWithRetry,
+  type CortexFailureKind,
+} from './failure-policy.js';
 import type { CortexToolGateway } from './tool-gateway.js';
 
 export const humanReviewResumeSchema = z.strictObject({
@@ -76,7 +82,7 @@ const CortexGraphAnnotation = Annotation.Root({
     reducer: (_prev, next) => next,
     default: () => [],
   }),
-  nodeErrors: Annotation<readonly ('invalid_agent_output' | 'adapter_error' | 'timeout')[]>({
+  nodeErrors: Annotation<readonly CortexFailureKind[]>({
     reducer: (prev, next) => [...prev, ...next],
     default: () => [],
   }),
@@ -85,6 +91,10 @@ const CortexGraphAnnotation = Annotation.Root({
     default: () => 0,
   }),
   stepsUsed: Annotation<number>({
+    reducer: (prev, next) => prev + next,
+    default: () => 0,
+  }),
+  retriesUsed: Annotation<number>({
     reducer: (prev, next) => prev + next,
     default: () => 0,
   }),
@@ -126,29 +136,6 @@ type GraphState = typeof CortexGraphAnnotation.State;
 
 function nowMs(): number {
   return Number(process.hrtime.bigint()) / 1_000_000;
-}
-
-class GraphNodeTimeoutError extends Error {}
-
-async function callWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  if (timeoutMs <= 0) {
-    throw new GraphNodeTimeoutError('Cortex node exceeded wall-clock budget.');
-  }
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          reject(new GraphNodeTimeoutError('Cortex node exceeded wall-clock budget.'));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
 }
 
 export interface CreateCortexGraphOptions {
@@ -195,6 +182,22 @@ export function createCortexGraph(options: CreateCortexGraphOptions): CortexGrap
   const graph = new StateGraph(CortexGraphAnnotation)
     .addNode('prepare', (state) => {
       const sanitized = cortexSanitizedStateSchema.parse(state.inputState);
+      if (budget.maxSteps < 3) {
+        return {
+          inputState: sanitized,
+          startedAtMs: nowMs(),
+          finalDecision: decisionForFailure(sanitized.baseDecision, 'budget_exceeded'),
+          failedClosed: true,
+          failureReason: 'budget_exceeded' as const,
+          classifier: null,
+          policyAnalyst: null,
+          riskAssessor: null,
+          remediation: null,
+          retrievedPassages: [],
+          verifiedCitationCount: 0,
+          humanReviewOutcome: null,
+        };
+      }
       return {
         inputState: sanitized,
         startedAtMs: nowMs(),
@@ -212,153 +215,138 @@ export function createCortexGraph(options: CreateCortexGraphOptions): CortexGrap
     })
     .addNode('run_classifier', async (state) => {
       const gateway = options.toolGatewayFactory(state.inputState);
-      try {
-        const remaining = state.startedAtMs + budget.maxWallClockMs - nowMs();
-        const res = await callWithTimeout(
-          options.adapter.runClassifier({ state: state.inputState, toolGateway: gateway }),
-          remaining,
-        );
-        const parsed = classifierOutputSchema.safeParse(res.output);
-        if (!parsed.success) {
-          return {
-            stepsUsed: 1,
-            tokensUsed: res.tokensUsed,
-            toolCallsUsed: gateway.getCallCount(),
-            toolAudit: [...gateway.getAudit()],
-            nodeErrors: ['invalid_agent_output' as const],
-            rejectedInvalidRecommendations: 1,
-          };
-        }
+      const outcome = await invokeValidatedAgentWithRetry({
+        schema: classifierOutputSchema,
+        maxRetries: budget.maxRetries,
+        deadlineMs: state.startedAtMs + budget.maxWallClockMs,
+        invoke: ({ signal, repairHint }) =>
+          options.adapter.runClassifier({
+            state: state.inputState,
+            toolGateway: gateway,
+            signal,
+            repairHint,
+          }),
+      });
+      if (!outcome.ok) {
         return {
           stepsUsed: 1,
-          tokensUsed: res.tokensUsed,
+          retriesUsed: outcome.retriesUsed,
+          tokensUsed: outcome.tokensUsed,
           toolCallsUsed: gateway.getCallCount(),
           toolAudit: [...gateway.getAudit()],
-          classifier: parsed.data,
-        };
-      } catch (err) {
-        return {
-          stepsUsed: 1,
-          toolCallsUsed: gateway.getCallCount(),
-          toolAudit: [...gateway.getAudit()],
-          nodeErrors: [
-            err instanceof GraphNodeTimeoutError
-              ? ('timeout' as const)
-              : ('adapter_error' as const),
-          ],
+          nodeErrors: [outcome.failureKind],
+          rejectedInvalidRecommendations: outcome.invalidCount,
         };
       }
+      return {
+        stepsUsed: 1,
+        retriesUsed: outcome.retriesUsed,
+        tokensUsed: outcome.tokensUsed,
+        toolCallsUsed: gateway.getCallCount(),
+        toolAudit: [...gateway.getAudit()],
+        classifier: outcome.data,
+      };
     })
     .addNode('run_policy_analyst', async (state) => {
       const gateway = options.toolGatewayFactory(state.inputState);
-      try {
-        const remaining = state.startedAtMs + budget.maxWallClockMs - nowMs();
-        const res = await callWithTimeout(
-          options.adapter.runPolicyAnalyst({ state: state.inputState, toolGateway: gateway }),
-          remaining,
-        );
-        const parsed = policyAnalystOutputSchema.safeParse(res.output);
-        if (!parsed.success) {
-          return {
-            stepsUsed: 1,
-            tokensUsed: res.tokensUsed,
-            toolCallsUsed: gateway.getCallCount(),
-            toolAudit: [...gateway.getAudit()],
-            retrievedPassages: [...gateway.getRetrievedPassages()],
-            nodeErrors: ['invalid_agent_output' as const],
-            rejectedInvalidRecommendations: 1,
-          };
-        }
+      const outcome = await invokeValidatedAgentWithRetry({
+        schema: policyAnalystOutputSchema,
+        maxRetries: budget.maxRetries,
+        deadlineMs: state.startedAtMs + budget.maxWallClockMs,
+        invoke: ({ signal, repairHint }) =>
+          options.adapter.runPolicyAnalyst({
+            state: state.inputState,
+            toolGateway: gateway,
+            signal,
+            repairHint,
+          }),
+      });
+      if (!outcome.ok) {
         return {
           stepsUsed: 1,
-          tokensUsed: res.tokensUsed,
+          retriesUsed: outcome.retriesUsed,
+          tokensUsed: outcome.tokensUsed,
           toolCallsUsed: gateway.getCallCount(),
           toolAudit: [...gateway.getAudit()],
           retrievedPassages: [...gateway.getRetrievedPassages()],
-          policyAnalyst: parsed.data,
-        };
-      } catch (err) {
-        return {
-          stepsUsed: 1,
-          toolCallsUsed: gateway.getCallCount(),
-          toolAudit: [...gateway.getAudit()],
-          retrievedPassages: [...gateway.getRetrievedPassages()],
-          nodeErrors: [
-            err instanceof GraphNodeTimeoutError
-              ? ('timeout' as const)
-              : ('adapter_error' as const),
-          ],
+          nodeErrors: [outcome.failureKind],
+          rejectedInvalidRecommendations: outcome.invalidCount,
         };
       }
+      return {
+        stepsUsed: 1,
+        retriesUsed: outcome.retriesUsed,
+        tokensUsed: outcome.tokensUsed,
+        toolCallsUsed: gateway.getCallCount(),
+        toolAudit: [...gateway.getAudit()],
+        retrievedPassages: [...gateway.getRetrievedPassages()],
+        policyAnalyst: outcome.data,
+      };
     })
     .addNode('run_risk_assessor', async (state) => {
       const gateway = options.toolGatewayFactory(state.inputState);
-      try {
-        const remaining = state.startedAtMs + budget.maxWallClockMs - nowMs();
-        const res = await callWithTimeout(
-          options.adapter.runRiskAssessor({ state: state.inputState, toolGateway: gateway }),
-          remaining,
-        );
-        const parsed = riskAssessorOutputSchema.safeParse(res.output);
-        if (!parsed.success) {
-          return {
-            stepsUsed: 1,
-            tokensUsed: res.tokensUsed,
-            toolCallsUsed: gateway.getCallCount(),
-            toolAudit: [...gateway.getAudit()],
-            nodeErrors: ['invalid_agent_output' as const],
-            rejectedInvalidRecommendations: 1,
-          };
-        }
+      const outcome = await invokeValidatedAgentWithRetry({
+        schema: riskAssessorOutputSchema,
+        maxRetries: budget.maxRetries,
+        deadlineMs: state.startedAtMs + budget.maxWallClockMs,
+        invoke: ({ signal, repairHint }) =>
+          options.adapter.runRiskAssessor({
+            state: state.inputState,
+            toolGateway: gateway,
+            signal,
+            repairHint,
+          }),
+      });
+      if (!outcome.ok) {
         return {
           stepsUsed: 1,
-          tokensUsed: res.tokensUsed,
+          retriesUsed: outcome.retriesUsed,
+          tokensUsed: outcome.tokensUsed,
           toolCallsUsed: gateway.getCallCount(),
           toolAudit: [...gateway.getAudit()],
-          riskAssessor: parsed.data,
-        };
-      } catch (err) {
-        return {
-          stepsUsed: 1,
-          toolCallsUsed: gateway.getCallCount(),
-          toolAudit: [...gateway.getAudit()],
-          nodeErrors: [
-            err instanceof GraphNodeTimeoutError
-              ? ('timeout' as const)
-              : ('adapter_error' as const),
-          ],
+          nodeErrors: [outcome.failureKind],
+          rejectedInvalidRecommendations: outcome.invalidCount,
         };
       }
+      return {
+        stepsUsed: 1,
+        retriesUsed: outcome.retriesUsed,
+        tokensUsed: outcome.tokensUsed,
+        toolCallsUsed: gateway.getCallCount(),
+        toolAudit: [...gateway.getAudit()],
+        riskAssessor: outcome.data,
+      };
     })
     .addNode('join', (state) => {
-      if (state.nodeErrors.includes('invalid_agent_output')) {
+      if (state.nodeErrors.length > 0) {
+        const chosen: CortexFailureKind = state.nodeErrors.includes('security_boundary_violation')
+          ? 'security_boundary_violation'
+          : state.nodeErrors.includes('forged_citation')
+            ? 'forged_citation'
+            : state.nodeErrors.includes('timeout')
+              ? 'timeout'
+              : state.nodeErrors.includes('invalid_agent_output')
+                ? 'invalid_agent_output'
+                : 'adapter_error';
         return {
-          finalDecision: 'BLOCK' as const,
+          finalDecision: decisionForFailure(state.inputState.baseDecision, chosen),
           failedClosed: true,
-          failureReason: 'invalid_agent_output' as const,
-        };
-      }
-      if (state.nodeErrors.includes('timeout')) {
-        return {
-          finalDecision: maxRestriction(state.inputState.baseDecision, ['REQUIRE_HUMAN_APPROVAL']),
-          failedClosed: true,
-          failureReason: 'timeout' as const,
-        };
-      }
-      if (state.nodeErrors.includes('adapter_error')) {
-        return {
-          finalDecision: maxRestriction(state.inputState.baseDecision, ['REQUIRE_HUMAN_APPROVAL']),
-          failedClosed: true,
-          failureReason: 'adapter_error' as const,
+          failureReason: chosen,
         };
       }
       if (
-        state.tokensUsed > budget.maxTokens ||
-        state.toolCallsUsed > budget.maxToolCalls ||
-        state.stepsUsed >= budget.maxSteps
+        isOverBudget(
+          {
+            stepsUsed: state.stepsUsed,
+            toolCallsUsed: state.toolCallsUsed,
+            tokensUsed: state.tokensUsed,
+          },
+          budget,
+        ) ||
+        isStepBudgetExhausted(state.stepsUsed, budget.maxSteps)
       ) {
         return {
-          finalDecision: maxRestriction(state.inputState.baseDecision, ['REQUIRE_HUMAN_APPROVAL']),
+          finalDecision: decisionForFailure(state.inputState.baseDecision, 'budget_exceeded'),
           failedClosed: true,
           failureReason: 'budget_exceeded' as const,
         };
@@ -389,63 +377,58 @@ export function createCortexGraph(options: CreateCortexGraphOptions): CortexGrap
       return { verifiedCitationCount: 0 };
     })
     .addNode('run_remediation', async (state) => {
-      if (
-        state.classifier === null ||
-        state.policyAnalyst === null ||
-        state.riskAssessor === null
-      ) {
+      const { classifier, policyAnalyst, riskAssessor } = state;
+      if (classifier === null || policyAnalyst === null || riskAssessor === null) {
         return {
           finalDecision: 'BLOCK' as const,
           failedClosed: true,
           failureReason: 'invalid_agent_output' as const,
         };
       }
+      if (isStepBudgetExhausted(state.stepsUsed, budget.maxSteps)) {
+        return {
+          finalDecision: decisionForFailure(state.inputState.baseDecision, 'budget_exceeded'),
+          failedClosed: true,
+          failureReason: 'budget_exceeded' as const,
+        };
+      }
       const gateway = options.toolGatewayFactory(state.inputState);
-      try {
-        const remaining = state.startedAtMs + budget.maxWallClockMs - nowMs();
-        const res = await callWithTimeout(
+      const outcome = await invokeValidatedAgentWithRetry({
+        schema: remediationOutputSchema,
+        maxRetries: budget.maxRetries,
+        deadlineMs: state.startedAtMs + budget.maxWallClockMs,
+        invoke: ({ signal, repairHint }) =>
           options.adapter.runRemediation({
             state: state.inputState,
             toolGateway: gateway,
-            classifier: state.classifier,
-            policyAnalyst: state.policyAnalyst,
-            riskAssessor: state.riskAssessor,
+            classifier,
+            policyAnalyst,
+            riskAssessor,
+            signal,
+            repairHint,
           }),
-          remaining,
-        );
-        const parsed = remediationOutputSchema.safeParse(res.output);
-        if (!parsed.success) {
-          return {
-            stepsUsed: 1,
-            tokensUsed: res.tokensUsed,
-            toolCallsUsed: gateway.getCallCount(),
-            toolAudit: [...gateway.getAudit()],
-            finalDecision: 'BLOCK' as const,
-            failedClosed: true,
-            failureReason: 'invalid_agent_output' as const,
-            rejectedInvalidRecommendations: 1,
-          };
-        }
+      });
+      if (!outcome.ok) {
         return {
           stepsUsed: 1,
-          tokensUsed: res.tokensUsed,
+          retriesUsed: outcome.retriesUsed,
+          tokensUsed: outcome.tokensUsed,
           toolCallsUsed: gateway.getCallCount(),
           toolAudit: [...gateway.getAudit()],
-          remediation: parsed.data,
-        };
-      } catch (err) {
-        return {
-          stepsUsed: 1,
-          toolCallsUsed: gateway.getCallCount(),
-          toolAudit: [...gateway.getAudit()],
-          finalDecision: maxRestriction(state.inputState.baseDecision, ['REQUIRE_HUMAN_APPROVAL']),
+          finalDecision: decisionForFailure(state.inputState.baseDecision, outcome.failureKind),
           failedClosed: true,
-          failureReason:
-            err instanceof GraphNodeTimeoutError
-              ? ('timeout' as const)
-              : ('adapter_error' as const),
+          failureReason: outcome.failureKind,
+          rejectedInvalidRecommendations: outcome.invalidCount,
         };
       }
+      return {
+        stepsUsed: 1,
+        retriesUsed: outcome.retriesUsed,
+        tokensUsed: outcome.tokensUsed,
+        toolCallsUsed: gateway.getCallCount(),
+        toolAudit: [...gateway.getAudit()],
+        remediation: outcome.data,
+      };
     })
     .addNode('validate_and_warden', (state) => {
       if (state.failedClosed) {
@@ -454,12 +437,17 @@ export function createCortexGraph(options: CreateCortexGraphOptions): CortexGrap
         };
       }
       if (
-        state.tokensUsed > budget.maxTokens ||
-        state.toolCallsUsed > budget.maxToolCalls ||
-        state.stepsUsed > budget.maxSteps
+        isOverBudget(
+          {
+            stepsUsed: state.stepsUsed,
+            toolCallsUsed: state.toolCallsUsed,
+            tokensUsed: state.tokensUsed,
+          },
+          budget,
+        )
       ) {
         return {
-          finalDecision: maxRestriction(state.inputState.baseDecision, ['REQUIRE_HUMAN_APPROVAL']),
+          finalDecision: decisionForFailure(state.inputState.baseDecision, 'budget_exceeded'),
           failedClosed: true,
           failureReason: 'budget_exceeded' as const,
         };
@@ -512,9 +500,12 @@ export function createCortexGraph(options: CreateCortexGraphOptions): CortexGrap
       };
     })
     .addEdge(START, 'prepare')
-    .addEdge('prepare', 'run_classifier')
-    .addEdge('prepare', 'run_policy_analyst')
-    .addEdge('prepare', 'run_risk_assessor')
+    .addConditionalEdges(
+      'prepare',
+      (state) =>
+        state.failedClosed ? END : ['run_classifier', 'run_policy_analyst', 'run_risk_assessor'],
+      ['run_classifier', 'run_policy_analyst', 'run_risk_assessor', END],
+    )
     .addEdge('run_classifier', 'join')
     .addEdge('run_policy_analyst', 'join')
     .addEdge('run_risk_assessor', 'join')
@@ -558,6 +549,7 @@ function buildRunOutput(
     stepsUsed: stateValues.stepsUsed,
     toolCallsUsed: stateValues.toolCallsUsed,
     tokensUsed: stateValues.tokensUsed,
+    retriesUsed: stateValues.retriesUsed,
     durationMs,
     classifier: stateValues.classifier,
     policyAnalyst: stateValues.policyAnalyst,

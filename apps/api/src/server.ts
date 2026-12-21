@@ -1,6 +1,7 @@
 import { createPostgresApiKeyLookupRepository, createVerifiedKeyCache } from '@vajra/auth';
 import { createLogger, loadEnv } from '@vajra/config';
 import { createDbPool, createPostgresSentinelRepository } from '@vajra/database';
+import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
 
 const env = loadEnv();
@@ -22,6 +23,13 @@ const authCache =
       })
     : undefined;
 
+const inspectionPool = new PiiInspectionPool({
+  size: env.PII_WORKER_POOL_SIZE,
+  maxQueueSize: env.PII_WORKER_QUEUE_SIZE,
+  taskTimeoutMs: env.PII_WORKER_TIMEOUT_MS,
+  maxInspectionChars: env.MAX_INSPECTION_CHARS,
+});
+
 const app = createApp({
   logger,
   bodyLimit: env.REQUEST_BODY_LIMIT,
@@ -31,6 +39,8 @@ const app = createApp({
   rateLimitTenantMaxRequests: env.RATE_LIMIT_TENANT_MAX_REQUESTS,
   rateLimitApiKeyMaxRequests: env.RATE_LIMIT_API_KEY_MAX_REQUESTS,
   maxConcurrentRequests: env.MAX_CONCURRENT_REQUESTS,
+  maxInspectionChars: env.MAX_INSPECTION_CHARS,
+  inspectionPool,
   ...(env.PRINCIPAL_REF_SECRET !== undefined
     ? { principalRefSecret: Buffer.from(env.PRINCIPAL_REF_SECRET, 'utf8') }
     : {}),
@@ -80,18 +90,17 @@ function shutdown(signal: string): void {
       logger.info({ signal }, 'vajra_sentinel_stopped');
     };
 
+    const cleanupTasks: Promise<unknown>[] = [inspectionPool.close()];
     if (pool !== undefined) {
-      pool.end().then(finish, (poolErr: unknown) => {
-        logger.error(
-          { errorName: poolErr instanceof Error ? poolErr.name : 'UnknownError' },
-          'vajra_db_pool_shutdown_error',
-        );
-        process.exitCode = 1;
-      });
-      return;
+      cleanupTasks.push(pool.end());
     }
-
-    finish();
+    Promise.all(cleanupTasks).then(finish, (poolErr: unknown) => {
+      logger.error(
+        { errorName: poolErr instanceof Error ? poolErr.name : 'UnknownError' },
+        'vajra_pool_shutdown_error',
+      );
+      process.exitCode = 1;
+    });
   });
 }
 

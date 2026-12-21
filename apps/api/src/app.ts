@@ -25,7 +25,13 @@ import {
   type ApprovalRepository,
   type SentinelRepository,
 } from '@vajra/database';
-import { inspectChatMessages, inspectText } from '@vajra/pii-engine';
+import {
+  DEFAULT_MAX_INSPECTION_CHARS,
+  InspectionSizeLimitError,
+  inspectChatMessages,
+  inspectText,
+  type PiiInspectionPool,
+} from '@vajra/pii-engine';
 import {
   APPROVAL_DIGEST_VERSION,
   APPROVAL_TOKEN_HEADER,
@@ -127,6 +133,8 @@ export interface CreateAppOptions {
   readonly rateLimitTenantMaxRequests?: number | undefined;
   readonly rateLimitApiKeyMaxRequests?: number | undefined;
   readonly maxConcurrentRequests?: number | undefined;
+  readonly maxInspectionChars?: number | undefined;
+  readonly inspectionPool?: PiiInspectionPool | undefined;
   readonly redactionMode?: RedactionMode | undefined;
   readonly vault?: VaultService | undefined;
   /**
@@ -214,6 +222,8 @@ export function createApp(options: CreateAppOptions): Express {
   const cortex = options.cortex;
   const principalRefSecret =
     options.principalRefSecret !== undefined ? Buffer.from(options.principalRefSecret) : undefined;
+  const maxInspectionChars = options.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
+  const inspectionPool = options.inspectionPool;
   const authEnabled = options.auth !== undefined;
   const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
   const redactionMode = options.redactionMode ?? 'mask';
@@ -667,7 +677,61 @@ export function createApp(options: CreateAppOptions): Express {
     };
 
     // Original-preserving PII inspection (no raw PII values returned or logged).
-    const messageInspections = inspectChatMessages(parsedRequest.data.messages);
+    // Reject oversized payloads with HTTP 413; fail closed with 503 if worker pool saturates/fails.
+    let totalMessageChars = 0;
+    for (const message of parsedRequest.data.messages) {
+      totalMessageChars += message.content.length;
+    }
+    if (totalMessageChars > maxInspectionChars) {
+      await safeFinalize('failed', 413, 'inspection.size_limit', 'rejected');
+      res.status(413).json({
+        error: {
+          code: 'payload_too_large',
+          type: 'invalid_request_error',
+          message: 'Request content exceeds maximum allowed inspection size.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    let messageInspections: ReturnType<typeof inspectChatMessages>;
+    try {
+      messageInspections =
+        inspectionPool !== undefined
+          ? await inspectionPool.inspectMessages(parsedRequest.data.messages)
+          : inspectChatMessages(parsedRequest.data.messages, { maxInspectionChars });
+    } catch (err) {
+      if (err instanceof InspectionSizeLimitError) {
+        await safeFinalize('failed', 413, 'inspection.size_limit', 'rejected');
+        res.status(413).json({
+          error: {
+            code: 'payload_too_large',
+            type: 'invalid_request_error',
+            message: 'Request content exceeds maximum allowed inspection size.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      logger.error(
+        {
+          requestId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'pii_inspection_failed_closed',
+      );
+      await safeFinalize('failed', 503, 'inspection.unavailable', 'error');
+      res.status(503).json({
+        error: {
+          code: 'inspection_unavailable',
+          type: 'service_unavailable',
+          message: 'PII inspection service is unavailable; request was blocked fail-closed.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
     const inspectionResults = messageInspections.map((entry) => entry.result);
 
     // Deterministic Warden gate — fail closed on exception or invalid decision schema.
@@ -1095,7 +1159,10 @@ export function createApp(options: CreateAppOptions): Express {
     // transformer mutations, or buggy policy bypasses; cannot catch identifiers
     // missed by the detector on both passes.
     try {
-      const egressInspections = inspectChatMessages(outboundPayload.messages);
+      const egressInspections =
+        inspectionPool !== undefined
+          ? await inspectionPool.inspectMessages(outboundPayload.messages)
+          : inspectChatMessages(outboundPayload.messages, { maxInspectionChars });
       const residualEntityTypes = new Set<string>();
       let failedMessageCount = 0;
       let hasObfuscationWithFinding = false;
@@ -1234,7 +1301,39 @@ export function createApp(options: CreateAppOptions): Express {
       let outputRedactedCount = 0;
       const sanitizedChoices = [];
       for (const choice of validatedResponse.data.choices) {
-        const outInspection = inspectText(choice.message.content);
+        let outInspection: ReturnType<typeof inspectText>;
+        try {
+          outInspection =
+            inspectionPool !== undefined
+              ? await inspectionPool.inspectText(choice.message.content)
+              : inspectText(choice.message.content, { maxInspectionChars });
+        } catch (err) {
+          logger.error(
+            {
+              requestId,
+              decisionId: decision.decisionId,
+              errorName: err instanceof Error ? err.name : 'UnknownError',
+            },
+            'output_inspection_failed_closed',
+          );
+          await safeFinalize(
+            'failed',
+            503,
+            'output.inspection_unavailable',
+            'error',
+            decision.policyVersion,
+          );
+          res.status(503).json({
+            error: {
+              code: 'inspection_unavailable',
+              type: 'service_unavailable',
+              message: 'Output inspection failed; response was blocked fail-closed.',
+              requestId,
+              decisionId: decision.decisionId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
         const outDecision = evaluateOutputPolicy(outInspection);
         if (outDecision.action === 'block') {
           logger.info(

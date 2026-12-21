@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-21",
+  "policyNote": "Phase 4.1 Task 1 accepted pii-corpus-v3 baseline (obfuscation_benign vs obfuscation_suspicious). Historical pii-v2-baseline.json remains intact for auditability.",
+  "datasetVersion": "phase4.1-pii-corpus-v3.0.0",
+  "detectorVersion": "0.4.0",
+  "dev": {
+    "datasetHashSha256": "c2781907b7b58c33273858b77fd5658d85f61c4c5ded61743d15e706b640d99b",
+    "minExactMatches": 12,
+    "maxFalseEscalations": 0,
+    "maxMissedSuspicious": 0,
+    "maxRouteMismatches": 0,
+    "maxUnderRestrictedCount": 0
+  },
+  "heldOut": {
+    "datasetHashSha256": "134a59dd788785960a6a43058b7ba74e96de386755257580a22ec746c58681d2",
+    "minExactMatches": 10,
+    "maxFalseEscalations": 0,
+    "maxMissedSuspicious": 0,
+    "maxRouteMismatches": 0,
+    "maxUnderRestrictedCount": 0
+  }
+}

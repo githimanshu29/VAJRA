@@ -1,0 +1,120 @@
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  cortexCassetteSchema,
+  createCassetteReplayAdapter,
+  createDeterministicCortexAdapter,
+  createOpenAiCompatibleCortexAdapter,
+  createRecordingCortexAdapter,
+  loadLiveCortexConfigFromEnv,
+  type CortexCassette,
+  type CortexCassetteEntry,
+} from '@vajra/cortex';
+import { runThreeArmCortexComparison } from '../evals/cortex-three-arm.js';
+
+const CASSETTE_PATH = path.resolve(
+  import.meta.dirname,
+  '../datasets/cassettes/cortex-eval-v1.synthetic.cassette.json',
+);
+
+const modeArg = process.argv.find((arg) => arg.startsWith('--mode='))?.slice('--mode='.length);
+const mode = modeArg ?? process.argv[2] ?? 'deterministic';
+
+const deriveDeterministicCaseKey = (ctx: {
+  readonly state: {
+    readonly baseDecision: string;
+    readonly baseReasonCode: string;
+    readonly totalCharLength: number;
+    readonly obfuscationDetected: boolean;
+    readonly consentSummary: { readonly hasActiveConsent: boolean | null };
+    readonly findingSummaries: ReadonlyArray<{
+      readonly entityType: string;
+      readonly validationStatus: string;
+      readonly confidenceTier: string;
+    }>;
+  };
+}): string => {
+  const findings = ctx.state.findingSummaries
+    .map((f) => `${f.entityType}:${f.validationStatus}:${f.confidenceTier}`)
+    .join('|');
+  return [
+    ctx.state.baseDecision,
+    ctx.state.baseReasonCode,
+    String(ctx.state.totalCharLength),
+    String(ctx.state.obfuscationDetected),
+    String(ctx.state.consentSummary.hasActiveConsent),
+    findings,
+  ].join('::');
+};
+
+if (mode === 'record-synthetic-fixture') {
+  const entryMap = new Map<string, CortexCassetteEntry>();
+  const base = createDeterministicCortexAdapter();
+  const recorder = createRecordingCortexAdapter({
+    inner: base,
+    source: 'synthetic_fixture',
+    promptVersion: 'cortex-prompts-v1.0.0',
+    caseIdProvider: (ctx) => deriveDeterministicCaseKey(ctx),
+    onRecord: (entry) => {
+      entryMap.set(`${entry.caseId}::${entry.agentId}`, entry);
+    },
+  });
+  await runThreeArmCortexComparison({ source: 'deterministic', adapter: recorder });
+  const entries = [...entryMap.values()];
+  const cassette: CortexCassette = {
+    cassetteVersion: '1.0.0',
+    source: 'synthetic_fixture',
+    recordedAt: new Date().toISOString(),
+    provider: base.adapterId,
+    model: `${base.adapterId}@${base.adapterVersion}`,
+    promptVersion: 'cortex-prompts-v1.0.0',
+    entries,
+  };
+  await mkdir(path.dirname(CASSETTE_PATH), { recursive: true });
+  await writeFile(CASSETTE_PATH, `${JSON.stringify(cassette, null, 2)}\n`, 'utf8');
+  console.log(JSON.stringify({ recorded: true, entries: entries.length, path: CASSETTE_PATH }));
+} else if (mode === 'deterministic' || mode === 'compare') {
+  const report = await runThreeArmCortexComparison({
+    source: 'deterministic',
+    adapter: createDeterministicCortexAdapter(),
+    experimentId: 'cortex-three-arm-deterministic',
+  });
+  console.log(JSON.stringify(report, null, 2));
+  if (report.tracePiiLeakCount > 0 || report.arms.multiAgent.relaxationsBelowBase > 0) {
+    process.exitCode = 1;
+  }
+} else if (mode === 'replay') {
+  const raw = JSON.parse(await readFile(CASSETTE_PATH, 'utf8')) as unknown;
+  const cassette = cortexCassetteSchema.parse(raw);
+  const replayAdapter = createCassetteReplayAdapter({
+    cassette,
+    caseIdProvider: (ctx) => deriveDeterministicCaseKey(ctx),
+  });
+  const report = await runThreeArmCortexComparison({
+    source: 'cassette_replay',
+    adapter: replayAdapter,
+    experimentId: 'cortex-three-arm-replay',
+  });
+  console.log(JSON.stringify(report, null, 2));
+} else if (mode === 'live') {
+  const liveCfg = loadLiveCortexConfigFromEnv();
+  if (liveCfg === null) {
+    console.error(
+      'Live Cortex evaluation skipped: set CORTEX_LLM_API_KEY and CORTEX_LLM_MODEL (and optional CORTEX_LLM_BASE_URL / cost env vars) to run live evaluation. No live metrics were fabricated.',
+    );
+    process.exitCode = 1;
+  } else {
+    const adapter = createOpenAiCompatibleCortexAdapter(liveCfg);
+    const report = await runThreeArmCortexComparison({
+      source: 'live',
+      adapter,
+      inputCostPer1kUsd: liveCfg.inputCostPer1kUsd,
+      outputCostPer1kUsd: liveCfg.outputCostPer1kUsd,
+      experimentId: `live-${liveCfg.model}`,
+    });
+    console.log(JSON.stringify(report, null, 2));
+  }
+} else {
+  console.error(`Unknown mode: ${mode}. Use deterministic | replay | live | compare.`);
+  process.exitCode = 1;
+}

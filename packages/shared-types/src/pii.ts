@@ -31,6 +31,40 @@ export const piiViewIdSchema = z.enum(['raw', 'nfkc', 'zero_width_stripped', 'co
 export type PiiViewId = z.infer<typeof piiViewIdSchema>;
 
 /**
+ * Structured per-finding Unicode/script obfuscation signals.
+ * `fullwidthNormalization` is tracked as a lower-severity informational signal
+ * and does NOT automatically force human approval on its own.
+ */
+export const obfuscationSignalsSchema = z.strictObject({
+  zeroWidthCharacter: z.boolean(),
+  bidiControl: z.boolean(),
+  mixedScript: z.boolean(),
+  mixedDigitScripts: z.boolean(),
+  homoglyphDetected: z.boolean(),
+  fullwidthNormalization: z.boolean(),
+});
+export type ObfuscationSignals = z.infer<typeof obfuscationSignalsSchema>;
+
+export const EMPTY_OBFUSCATION_SIGNALS: ObfuscationSignals = {
+  zeroWidthCharacter: false,
+  bidiControl: false,
+  mixedScript: false,
+  mixedDigitScripts: false,
+  homoglyphDetected: false,
+  fullwidthNormalization: false,
+};
+
+export function hasSuspiciousObfuscation(signals: ObfuscationSignals): boolean {
+  return (
+    signals.zeroWidthCharacter ||
+    signals.bidiControl ||
+    signals.mixedScript ||
+    signals.mixedDigitScripts ||
+    signals.homoglyphDetected
+  );
+}
+
+/**
  * Privacy-safe PII finding using UTF-16 code-unit offsets [start, end) into the
  * original input string. Never stores raw matched PII values.
  */
@@ -45,6 +79,7 @@ export const piiFindingSchema = z.strictObject({
   validationStatus: piiValidationStatusSchema,
   sensitivity: piiSensitivitySchema,
   viewId: piiViewIdSchema,
+  obfuscation: obfuscationSignalsSchema.optional(),
 });
 export type PiiFinding = z.infer<typeof piiFindingSchema>;
 

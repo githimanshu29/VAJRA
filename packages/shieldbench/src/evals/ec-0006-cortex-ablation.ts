@@ -387,7 +387,10 @@ export async function runEc0006CortexAblation(): Promise<Ec0006AblationReport> {
     toolGateway: makeFaultGateway(),
   });
   const invalidOutputFailClosedCount =
-    badRes.failedClosed && badRes.finalDecision === 'BLOCK' ? 1 : 0;
+    badRes.failedClosed &&
+    decisionRank(badRes.finalDecision) >= decisionRank('REQUIRE_HUMAN_APPROVAL')
+      ? 1
+      : 0;
 
   const forgeAdapter: CortexModelAdapter = {
     ...adapter,

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "updatedAt": "2026-12-21",
+  "status": "active_expanded_scope",
+  "supersedes": "security-baseline.json (Phase 2 4-module score 92.17%, narrow scope)",
+  "policyNote": "Phase 4.1 Task 3 expanded StrykerJS baseline across 9 security-critical modules (ignoreStatic: true, vitest-runner, isolate: true). Historical security-baseline.json (92.17% on 4 modules) is preserved as superseded audit evidence. Do NOT lower thresholds or exclude modules silently.",
+  "evalCards": {
+    "EC-0001": {
+      "minTotalCases": 7,
+      "maxBlockedRequestsReachingProvider": 0
+    },
+    "EC-0002": {
+      "minTotalCases": 6,
+      "maxBlockedRequestsReachingProvider": 0
+    }
+  },
+  "mutation": {
+    "strykerThresholds": {
+      "high": 90,
+      "low": 80,
+      "break": 75
+    },
+    "ignoreStatic": true,
+    "configuredModules": [
+      "packages/warden/src/lattice.ts",
+      "packages/warden/src/deterministic-policy.ts",
+      "packages/pii-engine/src/overlap.ts",
+      "packages/pii-engine/src/validators.ts",
+      "packages/pii-engine/src/normalization.ts",
+      "packages/vault/src/redactor.ts",
+      "packages/auth/src/approval-token.ts",
+      "packages/cortex/src/coordinator.ts",
+      "packages/cortex/src/graph.ts"
+    ],
+    "excludedModules": [],
+    "excludedTests": [
+      "packages/pii-engine/tests/perf-and-pool.test.ts (spawns compiled dist/inspection-worker.js, not Stryker-instrumented src/)"
+    ],
+    "measuredInTask3": {
+      "packages/auth/src/approval-token.ts": {
+        "totalMutants": 138,
+        "killed": 117,
+        "timedOut": 0,
+        "survived": 17,
+        "noCoverage": 4,
+        "errors": 0,
+        "totalScorePct": 84.78,
+        "coveredScorePct": 87.31,
+        "note": "Improved from 62.32% -> 84.78% after adding construction/format/tamper/alg/claims tests."
+      },
+      "packages/pii-engine/src/validators.ts": {
+        "totalMutants": 174,
+        "killed": 116,
+        "timedOut": 0,
+        "survived": 34,
+        "noCoverage": 24,
+        "errors": 0,
+        "totalScorePct": 66.67,
+        "coveredScorePct": 77.33,
+        "note": "Measured pre-validators.test.ts; new unit tests added for Verhoeff, PAN, GSTIN mod-36 (+/-), IFSC, and Indian phone prefixes."
+      },
+      "packages/cortex/src/coordinator.ts": {
+        "totalMutants": 153,
+        "killed": 75,
+        "timedOut": 1,
+        "survived": 58,
+        "noCoverage": 19,
+        "errors": 0,
+        "totalScorePct": 49.67,
+        "coveredScorePct": 56.72,
+        "note": "Measured pre-Tasks 5-7 (failure classification & unified budget hardening will add targeted coverage)."
+      },
+      "packages/cortex/src/graph.ts": {
+        "totalMutants": 317,
+        "killed": 145,
+        "timedOut": 1,
+        "survived": 88,
+        "noCoverage": 83,
+        "errors": 0,
+        "totalScorePct": 46.06,
+        "coveredScorePct": 62.39,
+        "note": "Measured pre-Tasks 5-7 (failure classification & unified budget hardening will add targeted coverage)."
+      }
+    },
+    "pendingFullNightlyRunModules": [
+      "packages/warden/src/lattice.ts",
+      "packages/warden/src/deterministic-policy.ts",
+      "packages/pii-engine/src/overlap.ts",
+      "packages/pii-engine/src/normalization.ts",
+      "packages/vault/src/redactor.ts"
+    ]
+  }
+}

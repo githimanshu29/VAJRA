@@ -42,3 +42,11 @@
 - Uses the offline deterministic baseline adapter (`vajra-cortex-deterministic@1.0.0`), not a live external LLM — token figures are simulated budget counters, and results do **not** establish live LLM semantic reasoning quality.
 - `CORTEX-A18` (`'Invoice ref 202612219999.'`, `hasActiveConsent: false`) shows an over-tightening tradeoff worth documenting honestly: see [phase4-cortex-ablation.md](../benchmark-reports/phase4-cortex-ablation.md).
 - Cold first-case warmup dominates both `p95` latencies (`5.42 ms` / `10.97 ms`) across `N = 18` cases.
+
+## Phase 4.1 Addendum (Tasks 4–7)
+
+- **Historical Phase 4 table above is preserved unmutated.**
+- **Task 4:** Added vendor-independent OpenAI-compatible HTTP adapter, synthetic record/replay cassettes, single-agent Arm B evaluator, and `eval:cortex:{deterministic,replay,live,compare}` — see [task4-three-arm-and-live-adapter.md](../benchmark-reports/cortex/task4-three-arm-and-live-adapter.md).
+- **Task 5:** Calibrated risk scoring fixed `CORTEX-A18` (`ALLOW_UNMODIFIED -> ALLOW_UNMODIFIED`, `0.10` low risk) with explicit 5-state consent and itemized `riskContributions` — see [task5-risk-calibration.md](../benchmark-reports/risk-calibration/task5-risk-calibration.md).
+- **Task 6:** Recoverable malformed output now performs bounded retry/repair and escalates to `REQUIRE_HUMAN_APPROVAL` if still invalid; `security_boundary_violation` and `forged_citation` remain immediate `BLOCK` with `0` retries — see [task6-and-7-failure-and-budgets.md](../benchmark-reports/cortex/task6-and-7-failure-and-budgets.md).
+- **Task 7:** Unified pre-dispatch `isStepBudgetExhausted` (`>=`) and post-execution `isOverBudget` (`>`) across `coordinator.ts` and `graph.ts`, with reservation-first step/model/tool/retry/token/time/cost tracking.

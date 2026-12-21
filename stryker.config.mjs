@@ -6,19 +6,22 @@ export default {
   vitest: {
     configFile: 'vitest.mutation.config.ts',
   },
+  // ignoreStatic: true avoids mutating static constant tables (e.g. Verhoeff D/P/INV lookup tables)
+  // while mutating every executable validator, normalizer, overlap, redactor, token, and Cortex branch.
   ignoreStatic: true,
-  concurrency: 4,
+  concurrency: 6,
   timeoutMS: 4_000,
   timeoutFactor: 1.5,
   mutate: [
     'packages/warden/src/lattice.ts',
     'packages/warden/src/deterministic-policy.ts',
     'packages/pii-engine/src/overlap.ts',
+    'packages/pii-engine/src/validators.ts',
+    'packages/pii-engine/src/normalization.ts',
     'packages/vault/src/redactor.ts',
-    // Note: packages/pii-engine/src/validators.ts is excluded from default npm run test:mutation
-    // because 170 static Verhoeff table mutants account for ~92% of runtime and loop-bound
-    // mutations trigger repeated timeouts; deterministic + fast-check single-digit mutation
-    // tests cover Verhoeff, PAN, GSTIN, IFSC, and phone validation directly.
+    'packages/auth/src/approval-token.ts',
+    'packages/cortex/src/coordinator.ts',
+    'packages/cortex/src/graph.ts',
   ],
   reporters: ['progress', 'clear-text', 'json'],
   jsonReporter: {

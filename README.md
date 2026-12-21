@@ -4,7 +4,7 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project.
 
-> **Current status:** **Phase 4 complete and verified locally** (package version `0.1.0`; Phase 1 `v0.2.0-sentinel`, Phase 2 `v0.3.0-warden`, Phase 3 `v0.4.0-lexicon`, Phase 4 `v0.5.0-cortex`). Sentinel, Argon2id + Ed25519 approval tokens, hardened PostgreSQL/`pgvector` `FORCE RLS` (migrations `000–013`), isolated `langgraph_checkpoint` schema, registered application purposes, keyed `data_principal_ref` pseudonyms, OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.3.0`), `@vajra/vault`, Phase 2 deterministic Warden (Output DLP parity + mandatory egress re-scan), `@vajra/lexicon` (hybrid RRF + citation checks), `@vajra/cortex` (LangGraph 4-agent workflow + Tool Gateway + PII-scrubbed tracing), ShieldBench (`EC-0001`–`EC-0006` + baseline regression gates), [ADR-0006](docs/adr/0006-signed-approval-resume-protocol.md), [ADR-0007](docs/adr/0007-cortex-langgraph-and-pii-scrubbed-tracing.md), nightly StrykerJS CI, and Testcontainers suites are verified.
+> **Current status:** **Phase 4.1 hardening complete and verified locally** (package version `0.1.0`; Phase 1 `v0.2.0-sentinel`, Phase 2 `v0.3.0-warden`, Phase 3 `v0.4.0-lexicon`, Phase 4 `v0.5.0-cortex`, Phase 4.1 hardening). Sentinel, Argon2id + Ed25519 approval tokens, hardened PostgreSQL/`pgvector` `FORCE RLS` (migrations `000–013`), isolated `langgraph_checkpoint` schema, registered application purposes, keyed `data_principal_ref` pseudonyms, OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.4.0` — native Devanagari exemption, per-finding `ObfuscationSignals`, fast-path + bucketed overlap + bounded `PiiInspectionPool` + `MAX_INSPECTION_CHARS` `413`), `@vajra/vault`, deterministic Warden (Output DLP parity + mandatory egress re-scan), `@vajra/lexicon` (hybrid RRF + citation checks), `@vajra/cortex` (deterministic + OpenAI-compatible live adapter + synthetic cassettes + calibrated risk + 3-class failure policy + unified reservation-first budget tracker + UUID-safe PII-scrubbed tracing), ShieldBench (`EC-0001`–`EC-0008` + `pii-corpus-v1/v2/v3` + `risk-calibration-v1` + 3-arm Cortex comparison), expanded `9`-module StrykerJS config (`security-baseline-v2.json`), and Testcontainers suites are implemented.
 
 ## Subsystems
 
@@ -41,10 +41,15 @@ Agents may tighten a security decision; they must **never** relax a deterministi
 ```bash
 npm install
 npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (EC-0001, EC-0002 + security baseline)
-npm run eval:pii              # PII benchmark on v1 (520 cases) + v2 (121 cases) enforced against baselines/pii-v2-baseline.json
+npm run eval:pii              # PII benchmark on v1 (520) + v2 (121) + v3 (22 benign/suspicious Devanagari & obf)
+npm run eval:pii:perf         # Inspection p50/p95/p99 + concurrent event-loop delay benchmark & regression gates
 npm run eval:lexicon          # Testcontainers pgvector Lexicon 5-arm ablation enforced against baselines/lexicon-baseline.json
-npm run eval:cortex           # EC-0006 Cortex monotonic authority, trace scrub, fault trials & deterministic-vs-agentic ablation
-npm run test:mutation         # StrykerJS mutation tests on critical Warden, Vault redaction, and overlap modules (nightly CI workflow)
+npm run eval:cortex           # EC-0006 Cortex monotonic authority, trace scrub, fault trials & paired ablation
+npm run eval:cortex:deterministic # 3-arm (deterministic vs single-agent vs 4-agent) offline evaluation
+npm run eval:cortex:replay    # 3-arm offline replay against scrubbed synthetic fixture cassette
+npm run eval:cortex:live      # Opt-in live LLM 3-arm run (requires CORTEX_LLM_API_KEY + CORTEX_LLM_MODEL)
+npm run eval:cortex:compare   # Alias for 3-arm paired comparison (offline deterministic baseline)
+npm run test:mutation         # StrykerJS across 9 critical modules (ignoreStatic: true, nightly CI 60m timeout)
 npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel, approvals, checkpoints, Lexicon & EC-0004
 npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas (run npm run build first)
 npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner (000-013)
@@ -99,8 +104,9 @@ npm run db:bootstrap
 
 ## Known Limitations
 
-- `@vajra/cortex` ships `createDeterministicCortexAdapter()` (offline baseline; `304` simulated tokens/case) — live LLM adapters and risk-score calibration for ambiguous bare 12-digit candidates (`CORTEX-A18` in [phase4-cortex-ablation.md](docs/benchmark-reports/phase4-cortex-ablation.md)) remain follow-ups.
-- `apps/api/src/server.ts` does not yet wire Cortex, Ed25519 approval keys, or Postgres consent lookups from env by default (`X-VAJRA-Approval-Token` fails closed `503` until configured).
+- `@vajra/cortex` ships both `createDeterministicCortexAdapter()` and a vendor-independent OpenAI-compatible HTTP adapter (`createOpenAiCompatibleCortexAdapter`), but **no live LLM API evaluation has been executed yet** (`eval:cortex:live` requires credentials). On offline `cortex-eval-corpus-v1`, multi-agent Cortex tied single-agent (`delta = 0.00`) at `3.8×` simulated token cost.
+- `apps/api/src/server.ts` wires `PiiInspectionPool` and `MAX_INSPECTION_CHARS` (`413`), but does not yet wire Cortex, Ed25519 approval keys, or Postgres consent lookups from env by default (`X-VAJRA-Approval-Token` fails closed `503` until configured).
+- Phase 4.1 Task 3 expanded `stryker.config.mjs` to `9` modules (`security-baseline-v2.json` supersedes Phase 2's narrow `92.17%`); `coordinator.ts` (`49.67%`), `graph.ts` (`46.06%`), and `validators.ts` (`66.67%` pre-`validators.test.ts`) remain below `75%` and require a full nightly 9-module CI run post-Task 7.
 - Phase 4 approval endpoints enforce scoped API keys (`approvals:read`, `approvals:decide`); human OIDC RBAC sessions and moving token minting out of `app_runtime` wait for Phase 7.
 - `012_phase4_checkpoint_schema.sql` grants `USAGE, CREATE` on `langgraph_checkpoint` to `checkpoint_runtime`; removing `CREATE` is a follow-up now that `setupCortexCheckpointTables()` runs via admin.
 - `@vajra/pii-engine` (`v0.3.0`) covers 8 structured deterministic Indian PII detectors (`confirmed`/`probable`/`possible` — format validation ≠ identity verification); free-text names and addresses (English or Hinglish) are not yet covered.
@@ -108,7 +114,7 @@ npm run db:bootstrap
 - The mandatory egress re-scan catches redaction/transformer defects and policy bypasses, **not** identifiers missed by `@vajra/pii-engine` on both passes.
 - `metadata.purpose` omission remains permitted (`purpose: null`); no admin API exists yet to manage `applications.allowed_purposes`.
 - `@vajra/lexicon` uses `vajra-local-hash@1.0.0` (lexical feature-hash baseline, `384` dims) and exact `pgvector` search.
-- `packages/pii-engine/src/validators.ts` is excluded from default `npm run test:mutation` (170 static Verhoeff table mutants).
+- `packages/pii-engine/src/validators.ts` is **now included** in `npm run test:mutation` via `ignoreStatic: true` (see [task3-mutation-baseline.md](docs/benchmark-reports/mutation/task3-mutation-baseline.md)).
 - `apps/api/src/server.ts` defaults to `redactionMode: 'mask'`; `InMemoryTokenMappingStore` and `createLocalEnvKms` are dev/test adapters pending production KMS and encrypted persistent mapping storage.
 - No RedForge (Phase 5), distributed OpenTelemetry/Sentry/Ledger hash chain (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
 - Rate limiting, concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` cache are per-instance.
