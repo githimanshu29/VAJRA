@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { preferredProviderSchema } from './provider.js';
 
 /**
  * Supported OpenAI-compatible subset for POST /v1/chat/completions.
@@ -22,6 +23,10 @@ export const requestMetadataSchema = z.strictObject({
   // Optional caller subject identifier — immediately transformed into a tenant-scoped
   // HMAC-SHA256 pseudonym (dp_v1_<64hex>) before persistence and stripped before egress.
   dataPrincipalRef: z.string().min(1).max(128).optional(),
+  // Optional per-request LLM provider choice for UI selection; stripped before provider egress.
+  preferredProvider: preferredProviderSchema.optional(),
+  // Set false to prevent automatic failover to another provider when preferredProvider is exhausted.
+  allowProviderFallback: z.boolean().optional(),
 });
 
 export type RequestMetadata = z.infer<typeof requestMetadataSchema>;

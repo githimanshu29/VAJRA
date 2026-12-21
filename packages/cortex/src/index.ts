@@ -3,6 +3,7 @@ export * from './authorized-runner.js';
 export * from './budget.js';
 export * from './cassette.js';
 export * from './coordinator.js';
+export * from './failover-adapter.js';
 export * from './failure-policy.js';
 export * from './graph.js';
 export * from './live-adapter.js';

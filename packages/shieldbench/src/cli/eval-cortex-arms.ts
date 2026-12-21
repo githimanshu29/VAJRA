@@ -4,13 +4,24 @@ import {
   cortexCassetteSchema,
   createCassetteReplayAdapter,
   createDeterministicCortexAdapter,
+  createFailoverCortexAdapter,
   createOpenAiCompatibleCortexAdapter,
   createRecordingCortexAdapter,
+  DEFAULT_CORTEX_PROMPT_VERSION,
   loadLiveCortexConfigFromEnv,
   type CortexCassette,
   type CortexCassetteEntry,
+  type NamedCortexAdapter,
 } from '@vajra/cortex';
 import { runThreeArmCortexComparison } from '../evals/cortex-three-arm.js';
+
+try {
+  process.loadEnvFile(path.resolve(process.cwd(), '.env'));
+} catch (err) {
+  if (!(typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT')) {
+    throw err;
+  }
+}
 
 const CASSETTE_PATH = path.resolve(
   import.meta.dirname,
@@ -98,12 +109,7 @@ if (mode === 'record-synthetic-fixture') {
   console.log(JSON.stringify(report, null, 2));
 } else if (mode === 'live') {
   const liveCfg = loadLiveCortexConfigFromEnv();
-  if (liveCfg === null) {
-    console.error(
-      'Live Cortex evaluation skipped: set CORTEX_LLM_API_KEY and CORTEX_LLM_MODEL (and optional CORTEX_LLM_BASE_URL / cost env vars) to run live evaluation. No live metrics were fabricated.',
-    );
-    process.exitCode = 1;
-  } else {
+  if (liveCfg !== null) {
     const adapter = createOpenAiCompatibleCortexAdapter(liveCfg);
     const report = await runThreeArmCortexComparison({
       source: 'live',
@@ -113,6 +119,54 @@ if (mode === 'record-synthetic-fixture') {
       experimentId: `live-${liveCfg.model}`,
     });
     console.log(JSON.stringify(report, null, 2));
+  } else {
+    const failoverAdapters: NamedCortexAdapter[] = [];
+    const promptVersion = process.env['CORTEX_LLM_PROMPT_VERSION'] ?? DEFAULT_CORTEX_PROMPT_VERSION;
+    if (process.env['GROQ_API_KEY']) {
+      failoverAdapters.push({
+        id: 'groq',
+        adapter: createOpenAiCompatibleCortexAdapter({
+          baseUrl: process.env['GROQ_BASE_URL'] ?? 'https://api.groq.com/openai/v1',
+          apiKey: process.env['GROQ_API_KEY'],
+          model: process.env['GROQ_MODEL'] ?? 'llama-3.3-70b-versatile',
+          promptVersion,
+          timeoutMs: Number(process.env['LLM_PROVIDER_TIMEOUT_MS'] ?? '15000'),
+        }),
+      });
+    }
+    if (process.env['GEMINI_API_KEY']) {
+      failoverAdapters.push({
+        id: 'gemini',
+        adapter: createOpenAiCompatibleCortexAdapter({
+          baseUrl:
+            process.env['GEMINI_BASE_URL'] ??
+            'https://generativelanguage.googleapis.com/v1beta/openai/',
+          apiKey: process.env['GEMINI_API_KEY'],
+          model: process.env['GEMINI_MODEL'] ?? 'gemini-2.5-flash',
+          promptVersion,
+          timeoutMs: Number(process.env['LLM_PROVIDER_TIMEOUT_MS'] ?? '15000'),
+        }),
+      });
+    }
+    if (failoverAdapters.length === 0) {
+      console.error(
+        'Live Cortex evaluation skipped: set GROQ_API_KEY / GEMINI_API_KEY (or CORTEX_LLM_API_KEY + CORTEX_LLM_MODEL) in .env to run live evaluation. No live metrics were fabricated.',
+      );
+      process.exitCode = 1;
+    } else {
+      const adapter = createFailoverCortexAdapter({
+        adapters: failoverAdapters,
+        cooldownMs: Number(process.env['LLM_FAILOVER_COOLDOWN_MS'] ?? '60000'),
+      });
+      const report = await runThreeArmCortexComparison({
+        source: 'live',
+        adapter,
+        inputCostPer1kUsd: 0,
+        outputCostPer1kUsd: 0,
+        experimentId: `live-${failoverAdapters.map((a) => a.id).join('-')}`,
+      });
+      console.log(JSON.stringify(report, null, 2));
+    }
   }
 } else {
   console.error(`Unknown mode: ${mode}. Use deterministic | replay | live | compare.`);

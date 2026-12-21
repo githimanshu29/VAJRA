@@ -1,9 +1,41 @@
+import path from 'node:path';
 import { createPostgresApiKeyLookupRepository, createVerifiedKeyCache } from '@vajra/auth';
 import { createLogger, loadEnv } from '@vajra/config';
+import {
+  createFailoverCortexAdapter,
+  createLangSmithCompatibleTracer,
+  createOpenAiCompatibleCortexAdapter,
+  DEFAULT_CORTEX_PROMPT_VERSION,
+  type NamedCortexAdapter,
+} from '@vajra/cortex';
 import { createDbPool, createPostgresSentinelRepository } from '@vajra/database';
 import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
+import {
+  createFailoverLlmProvider,
+  createOpenAiCompatibleProvider,
+  type NamedLlmProvider,
+} from './providers/openai-compatible-provider.js';
 
+function loadDotEnvIfPresent(): void {
+  const candidates = [
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(import.meta.dirname, '../../../.env'),
+  ];
+  for (const envPath of candidates) {
+    try {
+      process.loadEnvFile(envPath);
+      return;
+    } catch (err) {
+      if (typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT') {
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+loadDotEnvIfPresent();
 const env = loadEnv();
 const logger = createLogger({
   level: env.LOG_LEVEL,
@@ -23,6 +55,83 @@ const authCache =
       })
     : undefined;
 
+// Configure Groq + Gemini multi-provider failover (never logs keys).
+const configuredProviders: NamedLlmProvider[] = [];
+const configuredCortexAdapters: NamedCortexAdapter[] = [];
+
+if (env.GROQ_API_KEY !== undefined) {
+  configuredProviders.push(
+    createOpenAiCompatibleProvider({
+      providerId: 'groq',
+      baseUrl: env.GROQ_BASE_URL,
+      apiKey: env.GROQ_API_KEY,
+      defaultModel: env.GROQ_MODEL,
+      timeoutMs: env.LLM_PROVIDER_TIMEOUT_MS,
+    }),
+  );
+  configuredCortexAdapters.push({
+    id: 'groq',
+    adapter: createOpenAiCompatibleCortexAdapter({
+      baseUrl: env.GROQ_BASE_URL,
+      apiKey: env.GROQ_API_KEY,
+      model: env.GROQ_MODEL,
+      promptVersion: env.CORTEX_LLM_PROMPT_VERSION ?? DEFAULT_CORTEX_PROMPT_VERSION,
+      timeoutMs: env.CORTEX_LLM_TIMEOUT_MS ?? env.LLM_PROVIDER_TIMEOUT_MS,
+    }),
+  });
+}
+
+if (env.GEMINI_API_KEY !== undefined) {
+  configuredProviders.push(
+    createOpenAiCompatibleProvider({
+      providerId: 'gemini',
+      baseUrl: env.GEMINI_BASE_URL,
+      apiKey: env.GEMINI_API_KEY,
+      defaultModel: env.GEMINI_MODEL,
+      timeoutMs: env.LLM_PROVIDER_TIMEOUT_MS,
+    }),
+  );
+  configuredCortexAdapters.push({
+    id: 'gemini',
+    adapter: createOpenAiCompatibleCortexAdapter({
+      baseUrl: env.GEMINI_BASE_URL,
+      apiKey: env.GEMINI_API_KEY,
+      model: env.GEMINI_MODEL,
+      promptVersion: env.CORTEX_LLM_PROMPT_VERSION ?? DEFAULT_CORTEX_PROMPT_VERSION,
+      timeoutMs: env.CORTEX_LLM_TIMEOUT_MS ?? env.LLM_PROVIDER_TIMEOUT_MS,
+    }),
+  });
+}
+
+const provider =
+  configuredProviders.length > 0
+    ? createFailoverLlmProvider({
+        providers: configuredProviders,
+        defaultProvider: env.LLM_DEFAULT_PROVIDER,
+        cooldownMs: env.LLM_FAILOVER_COOLDOWN_MS,
+        logger,
+      })
+    : undefined;
+
+const tracer =
+  env.LANGSMITH_API_KEY !== undefined
+    ? createLangSmithCompatibleTracer({
+        apiKey: env.LANGSMITH_API_KEY,
+        projectName: env.LANGSMITH_PROJECT ?? 'vajra-dev',
+      })
+    : undefined;
+
+const cortexAdapter =
+  configuredCortexAdapters.length > 0
+    ? createFailoverCortexAdapter({
+        adapters: configuredCortexAdapters,
+        cooldownMs: env.LLM_FAILOVER_COOLDOWN_MS,
+        onFailover: (event) => {
+          logger.warn(event, 'cortex_provider_failover');
+        },
+      })
+    : undefined;
+
 const inspectionPool = new PiiInspectionPool({
   size: env.PII_WORKER_POOL_SIZE,
   maxQueueSize: env.PII_WORKER_QUEUE_SIZE,
@@ -32,6 +141,8 @@ const inspectionPool = new PiiInspectionPool({
 
 const app = createApp({
   logger,
+  ...(provider !== undefined ? { provider } : {}),
+  ...(cortexAdapter !== undefined ? { cortex: { adapter: cortexAdapter, tracer } } : {}),
   bodyLimit: env.REQUEST_BODY_LIMIT,
   trustProxy: env.TRUST_PROXY,
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
@@ -73,6 +184,9 @@ const server = app.listen(env.PORT, env.HOST, () => {
       nodeEnv: env.NODE_ENV,
       version: SERVICE_VERSION,
       databaseConfigured: pool !== undefined,
+      configuredProviders: configuredProviders.map((p) => p.providerId),
+      defaultProvider: env.LLM_DEFAULT_PROVIDER,
+      langsmithEnabled: tracer !== undefined,
     },
     'vajra_sentinel_started',
   );
