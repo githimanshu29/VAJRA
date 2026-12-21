@@ -1,4 +1,4 @@
-import { createPostgresApiKeyLookupRepository } from '@vajra/auth';
+import { createPostgresApiKeyLookupRepository, createVerifiedKeyCache } from '@vajra/auth';
 import { createLogger, loadEnv } from '@vajra/config';
 import { createDbPool, createPostgresSentinelRepository } from '@vajra/database';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
@@ -14,6 +14,14 @@ const pool =
     ? createDbPool({ connectionString: env.DATABASE_URL, max: env.DB_POOL_MAX })
     : undefined;
 
+const authCache =
+  env.AUTH_CACHE_TTL_MS > 0
+    ? createVerifiedKeyCache({
+        ttlMs: env.AUTH_CACHE_TTL_MS,
+        maxEntries: env.AUTH_CACHE_MAX_ENTRIES,
+      })
+    : undefined;
+
 const app = createApp({
   logger,
   bodyLimit: env.REQUEST_BODY_LIMIT,
@@ -25,7 +33,10 @@ const app = createApp({
   maxConcurrentRequests: env.MAX_CONCURRENT_REQUESTS,
   ...(pool !== undefined
     ? {
-        auth: { repository: createPostgresApiKeyLookupRepository(pool) },
+        auth: {
+          repository: createPostgresApiKeyLookupRepository(pool),
+          ...(authCache !== undefined ? { cache: authCache } : {}),
+        },
         repository: createPostgresSentinelRepository(pool),
         readinessChecks: {
           database: async () => {

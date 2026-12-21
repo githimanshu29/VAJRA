@@ -16,6 +16,7 @@ export type EvalCheckResult = z.infer<typeof evalCheckResultSchema>;
 export const evalCardResultSchema = z.strictObject({
   evalCardId: z.string().min(1),
   title: z.string().min(1),
+  mode: z.enum(['seam_unauthenticated', 'authenticated_postgres']),
   datasetVersion: z.string().min(1),
   policyVersion: z.string().min(1),
   executedAt: z.iso.datetime(),

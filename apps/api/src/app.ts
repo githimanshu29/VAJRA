@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
-import type { ApiKeyLookupRepository } from '@vajra/auth';
+import type { ApiKeyLookupRepository, VerifiedKeyCache } from '@vajra/auth';
 import {
   computeRequestFingerprint,
   InvalidAuditCursorError,
@@ -39,6 +39,7 @@ export type ReadinessCheck = () => Promise<boolean> | boolean;
 
 export interface SentinelAuthOptions {
   readonly repository: ApiKeyLookupRepository;
+  readonly cache?: VerifiedKeyCache | undefined;
 }
 
 export interface CreateAppOptions {
@@ -220,6 +221,7 @@ export function createApp(options: CreateAppOptions): Express {
       '/v1',
       createApiKeyAuthMiddleware({
         repository: options.auth.repository,
+        cache: options.auth.cache,
         logger,
         getRequestId,
       }),
@@ -580,11 +582,13 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     try {
+      // Strip caller-supplied internal metadata before crossing the provider boundary.
+      const { metadata: _internalMetadata, ...providerPayload } = parsedRequest.data;
       const rawProviderResponse = await provider.complete({
         requestId,
         decisionId: decision.decisionId,
         endpoint: '/v1/chat/completions',
-        payload: parsedRequest.data,
+        payload: providerPayload,
       });
 
       const validatedResponse = chatCompletionResponseSchema.safeParse(rawProviderResponse);

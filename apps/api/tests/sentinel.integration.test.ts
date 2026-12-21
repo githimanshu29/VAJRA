@@ -239,5 +239,51 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
       .send(buildAllowedChatRequest('Tenant B allowed'));
     expect(allowedB.status).toBe(200);
     expect(mockProvider.getCallCount()).toBe(2);
+
+    // 7. Stuck-request reaper marks only stale Tenant A 'processing' rows as 504 failed
+    //    and leaves Tenant B's stale rows and Tenant A's fresh rows untouched.
+    const staleA = 'aaaa7777-7777-4777-8777-777777777777';
+    const freshA = 'aaaa8888-8888-4888-8888-888888888888';
+    const staleB = 'bbbb7777-7777-4777-8777-777777777777';
+    const appKeyIds = await adminPool.query<{ id: string; tenant_id: string }>(
+      'SELECT id, tenant_id FROM public.api_keys WHERE key_prefix = ANY($1::text[]);',
+      [[keyA.keyPrefix, keyB.keyPrefix]],
+    );
+    const keyIdA = appKeyIds.rows.find((r) => r.tenant_id === TENANT_A)?.id ?? '';
+    const keyIdB = appKeyIds.rows.find((r) => r.tenant_id === TENANT_B)?.id ?? '';
+
+    await adminPool.query(
+      `INSERT INTO public.processing_requests (id, tenant_id, application_id, api_key_id, correlation_id, status, model, created_at)
+       VALUES
+         ($1, $4, $6, $8, 'corr-stale-a', 'processing', 'synthetic-eval-model-v1', now() - interval '10 minutes'),
+         ($2, $4, $6, $8, 'corr-fresh-a', 'processing', 'synthetic-eval-model-v1', now()),
+         ($3, $5, $7, $9, 'corr-stale-b', 'processing', 'synthetic-eval-model-v1', now() - interval '10 minutes');`,
+      [staleA, freshA, staleB, TENANT_A, TENANT_B, APP_A, APP_B, keyIdA, keyIdB],
+    );
+
+    const sentinelRepo = createPostgresSentinelRepository(appPool);
+    const reaped = await sentinelRepo.reapStuckRequests({
+      tenantId: TENANT_A,
+      staleBefore: new Date(Date.now() - 5 * 60_000),
+    });
+    expect(reaped).toEqual({ reapedCount: 1, reapedRequestIds: [staleA] });
+
+    const statuses = await adminPool.query<{
+      id: string;
+      status: string;
+      http_status: number | null;
+    }>(
+      'SELECT id, status, http_status FROM public.processing_requests WHERE id = ANY($1::uuid[]);',
+      [[staleA, freshA, staleB]],
+    );
+    const byId = new Map(statuses.rows.map((r) => [r.id, r]));
+    expect(byId.get(staleA)).toMatchObject({ status: 'failed', http_status: 504 });
+    expect(byId.get(freshA)).toMatchObject({ status: 'processing', http_status: null });
+    expect(byId.get(staleB)).toMatchObject({ status: 'processing', http_status: null });
+
+    const reapAudit = await adminPool.query<{ event_type: string; request_id: string }>(
+      "SELECT event_type, request_id FROM public.audit_events WHERE event_type = 'request.reaped_stuck';",
+    );
+    expect(reapAudit.rows).toEqual([{ event_type: 'request.reaped_stuck', request_id: staleA }]);
   });
 });

@@ -15,6 +15,7 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigrationStep[] = [
   { name: '003_auth_lookup_security.sql', role: 'admin', optional: false },
   { name: '004_phase1_hardening.sql', role: 'migration_owner', optional: false },
   { name: '005_auth_lookup_v2_security.sql', role: 'admin', optional: false },
+  { name: '006_tighten_app_runtime_grants.sql', role: 'migration_owner', optional: false },
 ] as const;
 
 export const PHASE1_SQL_FILES = DATABASE_MIGRATIONS.map((step) => step.name);

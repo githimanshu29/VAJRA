@@ -208,44 +208,103 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     });
   });
 
-  it('blocks cross-tenant INSERT, UPDATE, and DELETE and enforces immutable audit/decision tables', async () => {
-    // Cross-tenant INSERT rejected by WITH CHECK (42501).
+  it('blocks cross-tenant INSERT/UPDATE and enforces tightened migration-006 app_runtime privileges', async () => {
+    // Migration 006: app_runtime is strictly SELECT-only on applications, api_keys, and consent_records.
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `INSERT INTO public.applications (tenant_id, name, slug) VALUES ($1, 'Rogued', 'rogued');`,
+          [TENANT_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `INSERT INTO public.api_keys (tenant_id, application_id, key_prefix, key_hash, label)
+           VALUES ($1, $2, 'vajra_rogued_prefix', '$argon2id$fake', 'Rogued');`,
+          [TENANT_A, APP_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query("UPDATE public.api_keys SET status = 'active' WHERE id = $1;", [KEY_A]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query('DELETE FROM public.consent_records WHERE id = $1;', [CONSENT_A]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query("UPDATE public.consent_records SET purpose = 'hijacked' WHERE id = $1;", [
+          CONSENT_A,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Column-level UPDATE restriction on processing_requests: immutable columns denied (42501).
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query('UPDATE public.processing_requests SET tenant_id = $1 WHERE id = $2;', [
+          TENANT_B,
+          REQ_A,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          "UPDATE public.processing_requests SET request_hash = 'tampered' WHERE id = $1;",
+          [REQ_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query("UPDATE public.processing_requests SET model = 'evil-model' WHERE id = $1;", [
+          REQ_A,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Allowed lifecycle column UPDATE is still strictly isolated by RLS (0 rows for Tenant B).
+    await withTenantTransaction(appPool, TENANT_A, async ({ client }) => {
+      const updatedB = await client.query(
+        "UPDATE public.processing_requests SET status = 'failed' WHERE id = $1;",
+        [REQ_B],
+      );
+      expect(updatedB.rowCount).toBe(0);
+
+      const updatedA = await client.query(
+        "UPDATE public.processing_requests SET status = 'completed' WHERE id = $1;",
+        [REQ_A],
+      );
+      expect(updatedA.rowCount).toBe(1);
+    });
+
+    // Cross-tenant INSERT on processing_requests rejected by WITH CHECK (42501).
     let insertErr: unknown;
     try {
       await withTenantTransaction(appPool, TENANT_A, async ({ client }) => {
         await client.query(
-          `INSERT INTO public.consent_records (tenant_id, subject_ref, purpose, status, source)
-           VALUES ($1, 'spoofed', 'support_chat', 'granted', 'attack');`,
-          [TENANT_B],
+          `INSERT INTO public.processing_requests (tenant_id, application_id, api_key_id, correlation_id, status, model)
+           VALUES ($1, $2, $3, 'spoof', 'received', 'synthetic-model-v1');`,
+          [TENANT_B, APP_B, KEY_B],
         );
       });
     } catch (err) {
       insertErr = err;
     }
     expect(getPgErrorCode(insertErr)).toBe('42501');
-
-    // Cross-tenant UPDATE affects 0 rows; tenant_id reassignment rejected by WITH CHECK.
-    await withTenantTransaction(appPool, TENANT_A, async ({ client }) => {
-      const updatedB = await client.query(
-        "UPDATE public.consent_records SET purpose = 'hijacked' WHERE id = $1;",
-        [CONSENT_B],
-      );
-      expect(updatedB.rowCount).toBe(0);
-
-      const deletedB = await client.query('DELETE FROM public.consent_records WHERE id = $1;', [
-        CONSENT_B,
-      ]);
-      expect(deletedB.rowCount).toBe(0);
-    });
-
-    await expect(
-      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
-        client.query('UPDATE public.consent_records SET tenant_id = $1 WHERE id = $2;', [
-          TENANT_B,
-          CONSENT_A,
-        ]),
-      ),
-    ).rejects.toMatchObject({ code: '42501' });
 
     // Append-only enforcement on audit_events and security_decisions.
     await expect(
@@ -274,9 +333,9 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     await expect(
       withClearedTenantTransaction(appPool, ({ client }) =>
         client.query(
-          `INSERT INTO public.consent_records (tenant_id, subject_ref, purpose, status, source)
-           VALUES ($1, 'no_ctx', 'support_chat', 'granted', 'attack');`,
-          [TENANT_A],
+          `INSERT INTO public.processing_requests (tenant_id, application_id, api_key_id, correlation_id, status, model)
+           VALUES ($1, $2, $3, 'no_ctx', 'received', 'synthetic-model-v1');`,
+          [TENANT_A, APP_A, KEY_A],
         ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
@@ -395,7 +454,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(6);
+    expect(secondRun.skipped).toHaveLength(7);
 
     await expect(
       bootstrapDatabase({

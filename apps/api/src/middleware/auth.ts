@@ -6,11 +6,13 @@ import {
   hasRequiredScopes,
   type ApiKeyLookupRepository,
   type VerifiedAuthContext,
+  type VerifiedKeyCache,
 } from '@vajra/auth';
 import type { ApiErrorResponse } from '@vajra/shared-types';
 
 export interface CreateAuthMiddlewareOptions {
   readonly repository: ApiKeyLookupRepository;
+  readonly cache?: VerifiedKeyCache | undefined;
   readonly logger: Logger;
   readonly getRequestId: (res: Response) => string;
 }
@@ -51,6 +53,7 @@ export function createApiKeyAuthMiddleware(options: CreateAuthMiddlewareOptions)
       result = await authenticateApiKey({
         rawKey: extracted.rawKey,
         repository: options.repository,
+        cache: options.cache,
       });
     } catch (err) {
       options.logger.error(

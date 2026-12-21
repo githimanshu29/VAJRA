@@ -1,7 +1,7 @@
 import type {
-  ChatCompletionRequest,
   ChatCompletionResponse,
   LlmProvider,
+  ProviderChatCompletionPayload,
   ProviderCompletionInput,
 } from '@vajra/shared-types';
 
@@ -11,7 +11,7 @@ export interface CapturedOutboundCall {
   readonly requestId: string;
   readonly decisionId: string;
   readonly endpoint: string;
-  readonly payload: ChatCompletionRequest;
+  readonly payload: ProviderChatCompletionPayload;
 }
 
 export interface RecordingMockProviderOptions {

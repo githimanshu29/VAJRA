@@ -6,6 +6,7 @@
     { "path": "./packages/database" },
     { "path": "./packages/auth" },
     { "path": "./packages/pii-engine" },
+    { "path": "./packages/vault" },
     { "path": "./packages/warden" },
     { "path": "./packages/testkit" },
     { "path": "./apps/api" },

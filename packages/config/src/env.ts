@@ -57,6 +57,9 @@ export const envSchema = z.object({
   RATE_LIMIT_TENANT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(120),
   RATE_LIMIT_API_KEY_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(60),
   MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(64),
+  // Opt-in short-TTL verified API key cache (0 = disabled for instant revocation).
+  AUTH_CACHE_TTL_MS: z.coerce.number().int().min(0).max(300_000).default(0),
+  AUTH_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(100_000).default(10_000),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

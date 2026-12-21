@@ -4,22 +4,23 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project.
 
-> **Current status:** **Phase 1 (`v0.2.0-sentinel`)** — npm workspaces monorepo, Sentinel Express 5 gateway, Argon2id API-key auth & optional HMAC helper, PostgreSQL/`pgvector` multi-tenant schema with `FORCE ROW LEVEL SECURITY` and least-privilege roles, rate/concurrency limits, per-tenant idempotency, OpenAPI 3.1 contract, ShieldBench `EC-0001`, ADRs `0001–0003`, STRIDE baseline, and CI (`verify`, `integration`, `secret-scan`).
+> **Current status:** **Phase 2 in progress** (package version `0.1.0`; Phase 1 milestone tag `v0.2.0-sentinel`). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–006`), OpenAPI `3.1.0`, dual-mode `EC-0001`, and `@vajra/pii-engine` (Slice 2A structured Indian PII detectors + offset-mapped normalization) are implemented.
 
 ## Subsystems
 
-| Codename                                 | Responsibility                                                 | Authority                          |
-| ---------------------------------------- | -------------------------------------------------------------- | ---------------------------------- |
-| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, validation, persistence, proxy | Accept/reject API requests         |
-| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, prefix lookup, optional HMAC signing | Verifies caller & tenant identity  |
-| **Database** (`packages/database`)       | Drizzle schema, reviewed SQL roles, `FORCE RLS`, repositories  | Enforces tenant isolation in DB    |
-| **Warden** (`packages/warden`)           | Deterministic policy evaluation & monotonic decision lattice   | Final security authority           |
-| **Cortex** _(Phase 4)_                   | LangGraph.js orchestration and specialist agents               | Recommendations; tighten only      |
-| **Lexicon** _(Phase 3)_                  | Versioned hybrid policy RAG (PostgreSQL FTS + pgvector)        | Authorized evidence only           |
-| **Vault** _(Phase 2)_                    | Offset-mapped redaction, tokenization, encryption              | Applies approved transformations   |
-| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                         | Records security-relevant evidence |
-| **ShieldBench** (`packages/shieldbench`) | Datasets, Eval Cards, ablations, CI gates                      | Measures system behavior           |
-| **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                            | Tests isolated environments only   |
+| Codename                                 | Responsibility                                                        | Authority                          |
+| ---------------------------------------- | --------------------------------------------------------------------- | ---------------------------------- |
+| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, validation, persistence, proxy        | Accept/reject API requests         |
+| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, dummy-hash timing guard, opt-in cache, HMAC | Verifies caller & tenant identity  |
+| **Database** (`packages/database`)       | Drizzle schema, migrations `000–006`, `FORCE RLS`, repositories       | Enforces tenant isolation in DB    |
+| **PII Engine** (`packages/pii-engine`)   | Offset-mapped views & 8 structured Indian PII detectors/validators    | Privacy-safe findings (no raw PII) |
+| **Warden** (`packages/warden`)           | Deterministic policy evaluation & monotonic decision lattice          | Final security authority           |
+| **Vault** _(Phase 2, Slice 2B)_          | Offset-mapped redaction, tokenization, encryption                     | Applies approved transformations   |
+| **Lexicon** _(Phase 3)_                  | Versioned hybrid policy RAG (PostgreSQL FTS + pgvector)               | Authorized evidence only           |
+| **Cortex** _(Phase 4)_                   | LangGraph.js orchestration and specialist agents                      | Recommendations; tighten only      |
+| **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                                   | Tests isolated environments only   |
+| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                | Records security-relevant evidence |
+| **ShieldBench** (`packages/shieldbench`) | Datasets, Eval Cards, ablations, CI gates                             | Measures system behavior           |
 
 ## Core Security Invariant
 
@@ -27,7 +28,7 @@
 ALLOW_UNMODIFIED < ALLOW_REDACTED < REQUIRE_HUMAN_APPROVAL < BLOCK
 ```
 
-Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, persistence failures before egress, and unconfigured transformers (`ALLOW_REDACTED` before Vault exists in Phase 2) **fail closed**.
+Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, persistence failures across any decision branch, and unconfigured transformers (`ALLOW_REDACTED` before Vault exists in Slice 2B) **fail closed**.
 
 ## Prerequisites
 
@@ -39,73 +40,48 @@ Agents may tighten a security decision; they must **never** relax a deterministi
 
 ```bash
 npm install
-npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke
-npm run test:integration      # Testcontainers PostgreSQL + pgvector RLS, auth, and Sentinel E2E suites
+npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (seam mode)
+npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel E2E, and authenticated EC-0001
 npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas
-npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner
+npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner (000-006)
 ```
 
 Bootstrapping a fresh PostgreSQL / Neon database (role separation strictly enforced):
 
 ```powershell
-# Run once (and repeatably after new SQL migrations):
-# - ADMIN_DATABASE_URL runs 000/001/003/005 (extensions, roles, auth_lookup function ownership)
-# - MIGRATION_DATABASE_URL runs 002/004 as non-superuser migration_owner
+# ADMIN_DATABASE_URL runs 000/001/003/005 (extensions, roles, auth_lookup function ownership)
+# MIGRATION_DATABASE_URL runs 002/004/006 as non-superuser migration_owner
 $env:ADMIN_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/vajra"
 $env:MIGRATION_DATABASE_URL="postgresql://migration_owner:<password>@localhost:5432/vajra"
 npm run db:bootstrap
 ```
 
-Start the Sentinel API locally (fails closed on `/v1/*` if `DATABASE_URL` is omitted and on provider egress until an adapter is wired):
+## Database Runtime Privileges (`app_runtime` after migration `006`)
 
-```bash
-npm run dev
-```
+- `tenants`, `tenant_members`, `applications`, `api_keys`, `consent_records`: **`SELECT` only** (scoped by `FORCE RLS`).
+- `processing_requests`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, route, http_status, completed_at)` only** (immutable tenant/key/idempotency/hash/model columns cannot be altered).
+- `security_decisions`, `audit_events`: append-only **`SELECT`, `INSERT` only**.
+- `vajra_schema_migrations`: inaccessible to `app_runtime`.
+- Pre-auth API-key lookup runs exclusively through `public.vajra_auth_lookup_api_key(text)` owned by `auth_lookup` (`NOLOGIN`, `NOBYPASSRLS`, column-level `SELECT` on 3 tables).
 
-## Phase 1 Endpoints (`@vajra/api` — see [openapi.json](docs/api/openapi.json))
+## Current Endpoints (`@vajra/api` — see [openapi.json](docs/api/openapi.json))
 
 - `GET /health/live` — unauthenticated liveness probe
 - `GET /health/ready` — unauthenticated readiness probe (`503` if any check fails)
-- `POST /v1/chat/completions` — OpenAI-compatible strict subset (scope: `chat:complete`, optional `Idempotency-Key`, non-streaming only)
+- `POST /v1/chat/completions` — OpenAI-compatible strict subset (scope: `chat:complete`, non-streaming only, caller `metadata` stripped before provider egress; matching `Idempotency-Key` + canonical request hash returns `200` **status replay** metadata, mismatch returns `409`; oversized bodies return `413`)
 - `GET /v1/requests/:id` — tenant-scoped processing request metadata (scope: `requests:read`)
 - `GET /v1/decisions/:id` — tenant-scoped security decision metadata (scope: `decisions:read`)
-- `GET /v1/audit-events` — paginated tenant-scoped audit metadata (scope: `audit:read`)
+- `GET /v1/audit-events` — keyset-paginated tenant-scoped audit metadata (scope: `audit:read`)
 
-## Repository Layout (Phase 1)
+## Eval Card `EC-0001` Modes
 
-```text
-vajra/
-├── apps/
-│   └── api/                    # Sentinel Express 5 gateway + OpenAPI generator
-├── packages/
-│   ├── shared-types/           # Shared Zod 4 schemas, lattice types, DTOs, provider contract
-│   ├── config/                 # Zod env validation & redacted Pino logger
-│   ├── database/               # Drizzle schema, SQL roles/FORCE RLS, tenant tx helper, repos
-│   ├── auth/                   # Argon2id API keys, DB lookup, optional HMAC request signing
-│   ├── warden/                 # Monotonic decision lattice & Phase 0 policy stub
-│   ├── testkit/                # Recording mock LLM provider & synthetic fixtures
-│   └── shieldbench/            # Eval Card runner & EC-0001 smoke suite
-├── infra/compose/              # Local pgvector PostgreSQL Docker Compose file
-├── docs/
-│   ├── adr/                    # ADR-0001 through ADR-0003
-│   ├── api/openapi.json        # Generated OpenAPI 3.1.0 contract
-│   ├── eval-cards/             # Eval Card template and EC-0001
-│   └── threat-model/           # STRIDE + OWASP LLM/Agentic matrix
-└── .github/workflows/ci.yml    # PR / branch verification, integration & secret scan
-```
+- `npm run eval:smoke` runs `EC-0001` in **`seam_unauthenticated`** mode (fast, Docker-free).
+- `npm run test:integration` runs `EC-0001` in **`authenticated_postgres`** mode (real `@node-rs/argon2` keys, `app_runtime` with migration `006` grants, real `FORCE RLS` persistence, zero `allowUnauthenticatedForTests`).
 
-## Documentation
+## Known Limitations
 
-- [ADR-0001: VAJRA Monorepo, npm Workspaces, and Core Stack](docs/adr/0001-vajra-monorepo-and-stack.md)
-- [ADR-0002: Deterministic Warden Authority and Fail-Closed Phase 0 Seam](docs/adr/0002-deterministic-warden-authority.md)
-- [ADR-0003: Argon2id API Keys, FORCE RLS, and OpenAPI 3.1 Contract](docs/adr/0003-auth-rls-and-tenant-isolation.md)
-- [OpenAPI 3.1 Contract](docs/api/openapi.json)
-- [Eval Card EC-0001: Blocked Requests Never Reach Mock Provider](docs/eval-cards/EC-0001-blocked-request-no-egress.md)
-- [STRIDE & OWASP Threat Model](docs/threat-model/STRIDE.md)
-
-## Known Limitations (Post-Phase 1)
-
-- No real PII detection, Unicode offset-mapped inspection, or Vault redaction/tokenization yet; `evaluatePhase0Policy` is a synthetic-marker stub only (Phase 2).
+- `@vajra/pii-engine` covers 8 structured deterministic Indian PII detectors + offset-mapped normalization views; free-text names/addresses, Vault redaction/tokenization (Slice 2B), full PII-driven Warden rules (Slice 2C), and ShieldBench PII held-out baselines + mutation testing (Slice 2D) are pending.
 - No Lexicon RAG (Phase 3), Cortex agents (Phase 4), RedForge (Phase 5), Ledger hash-chaining / OpenTelemetry / Sentry (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
-- Rate limiting (`IP`, `tenant`, and `API key` quotas), concurrency cap, and in-memory HMAC nonce store are per-instance (distributed store deferred until multi-replica deployment). Set `TRUST_PROXY` explicitly behind a reverse proxy or load balancer.
-- No external LLM provider adapter configured in `apps/api/src/server.ts`; outbound calls fail closed.
+- Rate limiting (`IP`, `tenant`, `API key`), concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` verified-key cache (default `0`, instant revocation) are per-instance. Set `TRUST_PROXY` explicitly behind a reverse proxy.
+- `reapStuckRequests()` is exposed on `SentinelRepository` for recovering stale `processing` requests per tenant; automated background scheduling waits for `pg-boss` / `apps/worker`.
+- No external LLM provider adapter is configured in `apps/api/src/server.ts`; outbound calls fail closed.

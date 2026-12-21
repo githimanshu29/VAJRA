@@ -55,6 +55,7 @@ describe('Sentinel API validation fuzzing (fast-check)', () => {
         }),
       recordDecision: () => Promise.resolve(),
       finalizeRequestOutcome: () => Promise.resolve(),
+      reapStuckRequests: () => Promise.resolve({ reapedCount: 0, reapedRequestIds: [] }),
       getRequestById: () => Promise.resolve(null),
       getDecisionById: () => Promise.resolve(null),
       listAuditEvents: () => Promise.resolve({ items: [], nextCursor: null, limit: 25 }),

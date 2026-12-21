@@ -146,6 +146,10 @@ describe('Sentinel API (@vajra/api)', () => {
     expect(res.headers['x-vajra-decision-id']).toBeTruthy();
     expect(mockProvider.getCallCount()).toBe(1);
     expect(mockProvider.getCalls()[0]?.payload.messages[0]?.content).toBe(promptText);
+    expect(Object.hasOwn(mockProvider.getCalls()[0]?.payload ?? {}, 'metadata')).toBe(false);
+    expect(JSON.stringify(mockProvider.getCalls()[0]?.payload)).not.toContain(
+      'phase0_eval_allowed',
+    );
     expect(readLogs()).not.toContain(promptText);
   });
 

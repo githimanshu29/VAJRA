@@ -8,6 +8,8 @@
   "references": [
     { "path": "../shared-types" },
     { "path": "../config" },
+    { "path": "../database" },
+    { "path": "../auth" },
     { "path": "../warden" },
     { "path": "../testkit" },
     { "path": "../../apps/api" }

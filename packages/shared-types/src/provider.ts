@@ -1,10 +1,10 @@
-import type { ChatCompletionRequest, ChatCompletionResponse } from './chat.js';
+import type { ChatCompletionResponse, ProviderChatCompletionPayload } from './chat.js';
 
 export interface ProviderCompletionInput {
   readonly requestId: string;
   readonly decisionId: string;
   readonly endpoint: string;
-  readonly payload: ChatCompletionRequest;
+  readonly payload: ProviderChatCompletionPayload;
 }
 
 export interface LlmProvider {

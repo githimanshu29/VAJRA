@@ -35,6 +35,16 @@ export const chatCompletionRequestSchema = z.strictObject({
 
 export type ChatCompletionRequest = z.infer<typeof chatCompletionRequestSchema>;
 
+/**
+ * Outbound provider payload schema — internal gateway `metadata` is strictly
+ * stripped before crossing the provider boundary.
+ */
+export const providerChatCompletionPayloadSchema = chatCompletionRequestSchema.omit({
+  metadata: true,
+});
+
+export type ProviderChatCompletionPayload = z.infer<typeof providerChatCompletionPayloadSchema>;
+
 export const chatCompletionChoiceSchema = z.strictObject({
   index: z.number().int().min(0),
   message: z.strictObject({

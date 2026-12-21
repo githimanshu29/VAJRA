@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "@vajra/api": "0.1.0",
+    "@vajra/auth": "0.1.0",
     "@vajra/config": "0.1.0",
+    "@vajra/database": "0.1.0",
     "@vajra/shared-types": "0.1.0",
     "@vajra/testkit": "0.1.0",
     "@vajra/warden": "0.1.0",

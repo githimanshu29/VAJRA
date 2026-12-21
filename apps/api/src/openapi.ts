@@ -148,7 +148,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               required: false,
               schema: { type: 'string', pattern: '^[A-Za-z0-9._:-]{1,128}$' },
               description:
-                'Optional tenant-scoped idempotency key. Same key + same canonical request hash returns 200 idempotent replay metadata; same key + different payload returns 409.',
+                'Optional tenant-scoped idempotency key. Same key + same canonical request hash returns 200 status replay metadata (not the cached completion body); same key + different payload returns 409.',
             },
           ],
           requestBody: {
@@ -162,7 +162,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           responses: {
             '200': {
               description:
-                'Allowed unmodified completion response, or idempotent replay metadata (with x-idempotency-replayed: true)',
+                'Allowed unmodified completion response (internal metadata stripped before provider egress), or status replay metadata (with x-idempotency-replayed: true)',
               content: {
                 'application/json': {
                   schema: {

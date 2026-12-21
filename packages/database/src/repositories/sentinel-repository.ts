@@ -114,10 +114,21 @@ export interface ListAuditEventsInput {
   readonly cursor?: string | undefined;
 }
 
+export interface ReapStuckRequestsInput {
+  readonly tenantId: string;
+  readonly staleBefore: Date;
+}
+
+export interface ReapStuckRequestsResult {
+  readonly reapedCount: number;
+  readonly reapedRequestIds: readonly string[];
+}
+
 export interface SentinelRepository {
   beginChatRequest(input: BeginChatRequestInput): Promise<BeginChatRequestResult>;
   recordDecision(input: PersistDecisionInput): Promise<void>;
   finalizeRequestOutcome(input: FinalizeRequestOutcomeInput): Promise<void>;
+  reapStuckRequests(input: ReapStuckRequestsInput): Promise<ReapStuckRequestsResult>;
   getRequestById(tenantId: string, requestId: string): Promise<ProcessingRequestRecord | null>;
   getDecisionById(tenantId: string, decisionId: string): Promise<SecurityDecisionRecord | null>;
   listAuditEvents(input: ListAuditEventsInput): Promise<PaginatedAuditEventsResponse>;
@@ -339,6 +350,50 @@ export function createPostgresSentinelRepository(pool: pg.Pool): SentinelReposit
             ...(input.metadata ?? {}),
           },
         });
+      });
+    },
+
+    async reapStuckRequests(input: ReapStuckRequestsInput): Promise<ReapStuckRequestsResult> {
+      return withTenantTransaction(pool, input.tenantId, async ({ db }) => {
+        const reapedRows = await db
+          .update(processingRequests)
+          .set({
+            status: 'failed',
+            httpStatus: 504,
+            completedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(processingRequests.status, 'processing'),
+              lt(processingRequests.createdAt, input.staleBefore),
+            ),
+          )
+          .returning({
+            id: processingRequests.id,
+            correlationId: processingRequests.correlationId,
+          });
+
+        for (const row of reapedRows) {
+          await db.insert(auditEvents).values({
+            tenantId: input.tenantId,
+            requestId: row.id,
+            correlationId: row.correlationId,
+            eventType: 'request.reaped_stuck',
+            outcome: 'timeout',
+            actorType: 'system',
+            actorId: null,
+            policyVersion: null,
+            metadata: {
+              httpStatus: 504,
+              staleBefore: input.staleBefore.toISOString(),
+            },
+          });
+        }
+
+        return {
+          reapedCount: reapedRows.length,
+          reapedRequestIds: reapedRows.map((row) => row.id),
+        };
       });
     },
 

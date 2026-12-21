@@ -1,4 +1,6 @@
-import { parseApiKey, verifyApiKeySecret } from './api-key.js';
+import crypto from 'node:crypto';
+import { hashApiKeySecret, parseApiKey, verifyApiKeySecret } from './api-key.js';
+import type { VerifiedKeyCache } from './cache.js';
 import type { ApiKeyLookupRepository } from './repository.js';
 import { apiKeyLookupRecordSchema, type ApiKeyAuthResult } from './types.js';
 
@@ -6,7 +8,19 @@ export interface AuthenticateApiKeyInput {
   readonly rawKey: string | undefined;
   readonly repository: ApiKeyLookupRepository;
   readonly requiredScopes?: readonly string[] | undefined;
+  readonly cache?: VerifiedKeyCache | undefined;
   readonly now?: Date | undefined;
+}
+
+let dummyHashPromise: Promise<string> | undefined;
+
+/**
+ * Generates a single dummy Argon2id digest with default parameters so unknown-prefix
+ * requests perform comparable CPU work to known-prefix wrong-secret requests.
+ */
+function getDummyArgon2idHash(): Promise<string> {
+  dummyHashPromise ??= hashApiKeySecret(crypto.randomBytes(32).toString('base64url'));
+  return dummyHashPromise;
 }
 
 export function hasRequiredScopes(
@@ -25,9 +39,10 @@ export function hasRequiredScopes(
  *
  * Security order:
  * 1. Validate format before hitting DB or running Argon2id.
- * 2. Look up by unique prefix only; reject unknown prefixes without Argon2id CPU work.
- * 3. Verify Argon2id secret BEFORE checking key/tenant/app status so unauthenticated
- *    callers cannot enumerate revoked keys or suspended tenants via prefix probes.
+ * 2. Check optional short-TTL verified-key cache (disabled unless explicitly configured).
+ * 3. Look up by unique prefix; unknown prefixes execute dummy Argon2id verify to reduce
+ *    prefix-enumeration timing differences against known-prefix invalid-secret probes.
+ * 4. Verify Argon2id secret BEFORE checking key/tenant/app status or rotation grace period.
  */
 export async function authenticateApiKey(
   input: AuthenticateApiKeyInput,
@@ -41,8 +56,19 @@ export async function authenticateApiKey(
     return { ok: false, reason: 'invalid_format' };
   }
 
+  const now = input.now ?? new Date();
+  const cachedContext = input.cache?.get(parsedKey.keyPrefix, parsedKey.keySecret, now.getTime());
+  if (cachedContext !== undefined && cachedContext !== null) {
+    if (!hasRequiredScopes(cachedContext.scopes, input.requiredScopes ?? [])) {
+      return { ok: false, reason: 'insufficient_scope' };
+    }
+    return { ok: true, context: cachedContext };
+  }
+
   const rawRecord = await input.repository.findByPrefix(parsedKey.keyPrefix);
   if (rawRecord === null) {
+    // Equalize Argon2id work on unknown prefixes to resist timing-based prefix enumeration.
+    await verifyApiKeySecret(await getDummyArgon2idHash(), parsedKey.keySecret);
     return { ok: false, reason: 'unknown_key' };
   }
 
@@ -73,7 +99,6 @@ export async function authenticateApiKey(
     return { ok: false, reason: 'key_expired' };
   }
 
-  const now = input.now ?? new Date();
   if (record.expiresAt !== null && record.expiresAt.getTime() <= now.getTime()) {
     return { ok: false, reason: 'key_expired' };
   }
@@ -85,19 +110,20 @@ export async function authenticateApiKey(
     }
   }
 
-  if (!hasRequiredScopes(record.scopes, input.requiredScopes ?? [])) {
+  const context = {
+    apiKeyId: record.apiKeyId,
+    tenantId: record.tenantId,
+    applicationId: record.applicationId,
+    scopes: [...record.scopes],
+    keyStatus: record.keyStatus,
+    authenticatedAt: now.toISOString(),
+  };
+
+  input.cache?.set(parsedKey.keyPrefix, parsedKey.keySecret, context, now.getTime());
+
+  if (!hasRequiredScopes(context.scopes, input.requiredScopes ?? [])) {
     return { ok: false, reason: 'insufficient_scope' };
   }
 
-  return {
-    ok: true,
-    context: {
-      apiKeyId: record.apiKeyId,
-      tenantId: record.tenantId,
-      applicationId: record.applicationId,
-      scopes: [...record.scopes],
-      keyStatus: record.keyStatus,
-      authenticatedAt: now.toISOString(),
-    },
-  };
+  return { ok: true, context };
 }
