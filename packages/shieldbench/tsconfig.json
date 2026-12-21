@@ -8,6 +8,7 @@
   "references": [
     { "path": "../shared-types" },
     { "path": "../config" },
+    { "path": "../cortex" },
     { "path": "../database" },
     { "path": "../auth" },
     { "path": "../lexicon" },

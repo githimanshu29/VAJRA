@@ -66,12 +66,20 @@ export const applications = pgTable(
     slug: text('slug').notNull(),
     environment: appEnvironmentEnum('environment').notNull().default('development'),
     status: applicationStatusEnum('status').notNull().default('active'),
+    allowedPurposes: text('allowed_purposes')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     unique('applications_tenant_id_id_uq').on(table.tenantId, table.id),
     uniqueIndex('applications_tenant_slug_uq').on(table.tenantId, table.slug),
+    check(
+      'applications_allowed_purposes_valid_chk',
+      sql`array_position(${table.allowedPurposes}, NULL) IS NULL AND array_position(${table.allowedPurposes}, '') IS NULL`,
+    ),
     index('applications_tenant_idx').on(table.tenantId),
   ],
 );
@@ -166,6 +174,8 @@ export const processingRequests = pgTable(
     idempotencyKey: text('idempotency_key'),
     // SHA-256 fingerprint of canonicalized request payload (no raw prompt stored).
     requestHash: text('request_hash'),
+    // Keyed tenant-scoped HMAC-SHA256 pseudonym (dp_v1_<64hex>) — never raw PII.
+    dataPrincipalRef: text('data_principal_ref'),
     status: requestStatusEnum('status').notNull().default('received'),
     route: decisionRouteEnum('route'),
     model: text('model').notNull(),
@@ -190,7 +200,14 @@ export const processingRequests = pgTable(
       columns: [table.tenantId, table.apiKeyId],
       foreignColumns: [apiKeys.tenantId, apiKeys.id],
     }).onDelete('restrict'),
+    check(
+      'processing_requests_principal_ref_chk',
+      sql`${table.dataPrincipalRef} IS NULL OR ${table.dataPrincipalRef} ~ '^dp_v1_[a-f0-9]{64}$'`,
+    ),
     index('processing_requests_tenant_created_idx').on(table.tenantId, table.createdAt),
+    index('processing_requests_tenant_principal_idx')
+      .on(table.tenantId, table.dataPrincipalRef)
+      .where(sql`${table.dataPrincipalRef} IS NOT NULL`),
   ],
 );
 

@@ -79,9 +79,9 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
       [TENANT_A, TENANT_B],
     );
     await adminPool.query(
-      `INSERT INTO public.applications (id, tenant_id, name, slug) VALUES
-        ($1, $3, 'App A', 'app-a'),
-        ($2, $4, 'App B', 'app-b');`,
+      `INSERT INTO public.applications (id, tenant_id, name, slug, allowed_purposes) VALUES
+        ($1, $3, 'App A', 'app-a', ARRAY['phase0_eval_allowed', 'phase0_eval_blocked_marker', 'phase0_eval_blocked_tag', 'phase0_eval_review']),
+        ($2, $4, 'App B', 'app-b', ARRAY['phase0_eval_allowed', 'phase0_eval_blocked_marker', 'phase0_eval_blocked_tag', 'phase0_eval_review']);`,
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
 
@@ -176,6 +176,22 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
       .set('authorization', `Bearer ${keyA.plaintextKey}`)
       .send(buildBlockedByMarkerChatRequest());
     expect(blockedA.status).toBe(403);
+    expect(mockProvider.getCallCount()).toBe(1);
+
+    // 3b. Unregistered purpose rejected fail-closed with 403 and zero provider calls.
+    const unregisteredPurpose = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyA.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { purpose: 'unregistered_integration_purpose' },
+      });
+    expect(unregisteredPurpose.status).toBe(403);
+    expect(unregisteredPurpose.body.error.code).toBe('unregistered_purpose');
+    expect(JSON.stringify(unregisteredPurpose.body)).not.toContain(
+      'unregistered_integration_purpose',
+    );
     expect(mockProvider.getCallCount()).toBe(1);
 
     // 4. Tenant A reads its own request, decision, and paginated audit events without raw prompt leakage.

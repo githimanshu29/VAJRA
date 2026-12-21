@@ -84,9 +84,9 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
       [TENANT_A, TENANT_B],
     );
     await adminPool.query(
-      `INSERT INTO public.applications (id, tenant_id, name, slug) VALUES
-        ($1, $3, 'App A', 'app-a'),
-        ($2, $4, 'App B', 'app-b');`,
+      `INSERT INTO public.applications (id, tenant_id, name, slug, allowed_purposes) VALUES
+        ($1, $3, 'App A', 'app-a', ARRAY['support_chat']),
+        ($2, $4, 'App B', 'app-b', '{}'::text[]);`,
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
     await adminPool.query(
@@ -429,17 +429,43 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   });
 
   it('exposes only the exact matching prefix through vajra_auth_lookup_api_key', async () => {
-    const found = await withClearedTenantTransaction(appPool, ({ client }) =>
-      client.query<{ api_key_id: string; tenant_id: string; application_id: string }>(
-        'SELECT api_key_id, tenant_id, application_id FROM public.vajra_auth_lookup_api_key($1);',
+    const foundA = await withClearedTenantTransaction(appPool, ({ client }) =>
+      client.query<{
+        api_key_id: string;
+        tenant_id: string;
+        application_id: string;
+        allowed_purposes: string[];
+      }>(
+        'SELECT api_key_id, tenant_id, application_id, allowed_purposes FROM public.vajra_auth_lookup_api_key($1);',
+        [PREFIX_A],
+      ),
+    );
+    expect(foundA.rows).toEqual([
+      {
+        api_key_id: KEY_A,
+        tenant_id: TENANT_A,
+        application_id: APP_A,
+        allowed_purposes: ['support_chat'],
+      },
+    ]);
+
+    const foundB = await withClearedTenantTransaction(appPool, ({ client }) =>
+      client.query<{
+        api_key_id: string;
+        tenant_id: string;
+        application_id: string;
+        allowed_purposes: string[];
+      }>(
+        'SELECT api_key_id, tenant_id, application_id, allowed_purposes FROM public.vajra_auth_lookup_api_key($1);',
         [PREFIX_B],
       ),
     );
-    expect(found.rows).toEqual([
+    expect(foundB.rows).toEqual([
       {
         api_key_id: KEY_B,
         tenant_id: TENANT_B,
         application_id: APP_B,
+        allowed_purposes: [],
       },
     ]);
 
@@ -454,7 +480,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(8);
+    expect(secondRun.skipped).toHaveLength(14);
 
     await expect(
       bootstrapDatabase({
@@ -565,6 +591,59 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     await expect(
       withTenantTransaction(appPool, TENANT_A, ({ client }) =>
         client.query('DELETE FROM public.policy_embeddings WHERE chunk_id = $1;', [chunkA]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migration 008: data_principal_ref rejects non-pseudonym values (23514) and stays immutable under app_runtime (42501).
+    await expect(
+      adminPool.query(
+        `INSERT INTO public.processing_requests (tenant_id, application_id, api_key_id, correlation_id, status, model, data_principal_ref)
+         VALUES ($1, $2, $3, 'raw-principal', 'received', 'synthetic-model-v1', 'alice@example.test');`,
+        [TENANT_A, APP_A, KEY_A],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `UPDATE public.processing_requests SET data_principal_ref = $1 WHERE id = $2;`,
+          [`dp_v1_${'a'.repeat(64)}`, REQ_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migration 009: allowed_purposes rejects empty/NULL elements (23514) and stays immutable under app_runtime (42501).
+    await expect(
+      adminPool.query(
+        `UPDATE public.applications SET allowed_purposes = ARRAY['support_chat', ''] WHERE id = $1;`,
+        [APP_A],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `UPDATE public.applications SET allowed_purposes = ARRAY['rogue_purpose'] WHERE id = $1;`,
+          [APP_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migrations 011 & 012: app_runtime cannot assume checkpoint_runtime or access langgraph_checkpoint schema.
+    await expect(appPool.query('SET ROLE checkpoint_runtime;')).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(
+      appPool.query('SELECT count(*) FROM langgraph_checkpoint.checkpoints;'),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migration 013: approval_grants enforces digest CHECK (23514) and column immutability (42501).
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `UPDATE public.approval_grants SET payload_digest = 'tampered' WHERE tenant_id = $1;`,
+          [TENANT_A],
+        ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });

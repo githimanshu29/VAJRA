@@ -15,6 +15,7 @@ export const apiKeyLookupRecordSchema = z.strictObject({
   applicationId: z.uuid(),
   keyHash: z.string().min(1),
   scopes: z.array(z.string().min(1)),
+  allowedPurposes: z.array(z.string().min(1).max(128)),
   keyStatus: apiKeyStatusSchema,
   expiresAt: z.date().nullable(),
   rotationExpiresAt: z.date().nullable(),
@@ -33,6 +34,7 @@ export const verifiedAuthContextSchema = z.strictObject({
   tenantId: z.uuid(),
   applicationId: z.uuid(),
   scopes: z.array(z.string().min(1)),
+  allowedPurposes: z.array(z.string().min(1).max(128)),
   keyStatus: z.enum(['active', 'rotating']),
   authenticatedAt: z.iso.datetime(),
 });

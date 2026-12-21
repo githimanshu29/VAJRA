@@ -2,14 +2,15 @@ import crypto from 'node:crypto';
 import { and, desc, eq, lt, or } from 'drizzle-orm';
 import type pg from 'pg';
 import { z } from 'zod';
-import type {
-  AuditEventRecord,
-  DecisionLevel,
-  DecisionRoute,
-  PaginatedAuditEventsResponse,
-  ProcessingRequestRecord,
-  ProcessingRequestStatus,
-  SecurityDecisionRecord,
+import {
+  dataPrincipalRefSchema,
+  type AuditEventRecord,
+  type DecisionLevel,
+  type DecisionRoute,
+  type PaginatedAuditEventsResponse,
+  type ProcessingRequestRecord,
+  type ProcessingRequestStatus,
+  type SecurityDecisionRecord,
 } from '@vajra/shared-types';
 import { auditEvents, processingRequests, securityDecisions } from '../schema/index.js';
 import { withTenantTransaction } from '../tenant-context.js';
@@ -33,8 +34,27 @@ export interface BeginChatRequestInput {
   readonly correlationId: string;
   readonly idempotencyKey?: string | undefined;
   readonly requestHash?: string | undefined;
+  readonly dataPrincipalRef?: string | undefined;
   readonly model: string;
   readonly purpose?: string | undefined;
+}
+
+export const MIN_PRINCIPAL_REF_SECRET_BYTES = 32;
+
+/**
+ * Derives a deterministic, tenant-scoped keyed pseudonym (`dp_v1_<64hex>`) for a
+ * data-principal reference using HMAC-SHA256. Prevents dictionary reversal and
+ * cross-tenant correlation while keeping DSAR/deletion lookups stable per tenant.
+ */
+export function deriveDataPrincipalRef(tenantId: string, rawRef: string, secret: Buffer): string {
+  if (secret.length < MIN_PRINCIPAL_REF_SECRET_BYTES) {
+    throw new Error('principalRefSecret must be at least 32 bytes.');
+  }
+  const digest = crypto
+    .createHmac('sha256', secret)
+    .update(`${tenantId}\0${rawRef}`, 'utf8')
+    .digest('hex');
+  return `dp_v1_${digest}`;
 }
 
 export type BeginChatRequestResult =
@@ -50,13 +70,21 @@ export type BeginChatRequestResult =
       readonly existingRequestId: string | null;
     };
 
+export const REQUEST_FINGERPRINT_VERSION = 'sha256-canon-v1' as const;
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function canonicalizeJson(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(canonicalizeJson);
   }
   if (typeof value === 'object' && value !== null) {
+    // Locale-independent UTF-16 code-unit sorting so ADR-0006 signed payload digests
+    // stay identical across OS locales and Node versions.
     const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-      a.localeCompare(b),
+      compareCodeUnits(a, b),
     );
     const sorted: Record<string, unknown> = {};
     for (const [key, item] of entries) {
@@ -70,8 +98,8 @@ function canonicalizeJson(value: unknown): unknown {
 }
 
 /**
- * Computes a deterministic SHA-256 fingerprint of a request payload without
- * persisting raw prompts or personal information.
+ * Computes a deterministic, locale-independent SHA-256 fingerprint (`sha256-canon-v1`)
+ * of a request payload without persisting raw prompts or personal information.
  */
 export function computeRequestFingerprint(payload: unknown): string {
   const canonical = JSON.stringify(canonicalizeJson(payload));
@@ -179,6 +207,7 @@ function mapProcessingRequest(
     id: row.id,
     correlationId: row.correlationId,
     idempotencyKey: row.idempotencyKey,
+    dataPrincipalRef: row.dataPrincipalRef,
     status: row.status,
     route: row.route,
     model: row.model,
@@ -226,6 +255,9 @@ function mapAuditEvent(row: typeof auditEvents.$inferSelect): AuditEventRecord {
 export function createPostgresSentinelRepository(pool: pg.Pool): SentinelRepository {
   return {
     async beginChatRequest(input: BeginChatRequestInput): Promise<BeginChatRequestResult> {
+      if (input.dataPrincipalRef !== undefined) {
+        dataPrincipalRefSchema.parse(input.dataPrincipalRef);
+      }
       try {
         const inserted = await withTenantTransaction(pool, input.tenantId, async ({ db }) => {
           const rows = await db
@@ -237,6 +269,7 @@ export function createPostgresSentinelRepository(pool: pg.Pool): SentinelReposit
               correlationId: input.correlationId,
               idempotencyKey: input.idempotencyKey ?? null,
               requestHash: input.requestHash ?? null,
+              dataPrincipalRef: input.dataPrincipalRef ?? null,
               status: 'received',
               model: input.model,
               purpose: input.purpose ?? null,

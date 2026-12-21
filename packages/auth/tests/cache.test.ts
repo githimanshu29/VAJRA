@@ -22,6 +22,7 @@ describe('@vajra/auth VerifiedKeyCache', () => {
       applicationId: APP_ID,
       keyHash,
       scopes: ['chat:complete'],
+      allowedPurposes: ['support_chat'],
       keyStatus: 'active',
       expiresAt: null,
       rotationExpiresAt: null,
@@ -65,6 +66,23 @@ describe('@vajra/auth VerifiedKeyCache', () => {
     expect(missingScope).toEqual({ ok: false, reason: 'insufficient_scope' });
     expect(findByPrefix).toHaveBeenCalledTimes(1);
 
+    // Mutating returned allowedPurposes must not poison the cached allowlist.
+    if (second.ok) {
+      second.context.allowedPurposes.push('injected_purpose');
+    }
+    const third = await authenticateApiKey({
+      rawKey: key.plaintextKey,
+      repository,
+      requiredScopes: ['chat:complete'],
+      cache,
+      now: new Date(t0.getTime() + 5_500),
+    });
+    expect(third.ok).toBe(true);
+    if (third.ok) {
+      expect(third.context.allowedPurposes).toEqual(['support_chat']);
+    }
+    expect(findByPrefix).toHaveBeenCalledTimes(1);
+
     // Invalidation forces fresh lookup.
     cache.invalidateByKeyId(KEY_ID);
     const afterInvalidate = await authenticateApiKey({
@@ -95,6 +113,7 @@ describe('@vajra/auth VerifiedKeyCache', () => {
       tenantId: TENANT_ID,
       applicationId: APP_ID,
       scopes: ['chat:complete'],
+      allowedPurposes: [],
       keyStatus: 'active',
       authenticatedAt: new Date().toISOString(),
     });

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-21",
+  "policyNote": "Accepted security invariant baseline for ShieldBench smoke suite and StrykerJS mutation threshold floor. Never silently overwrite.",
+  "evalCards": {
+    "EC-0001": {
+      "minTotalCases": 7,
+      "maxBlockedRequestsReachingProvider": 0
+    },
+    "EC-0002": {
+      "minTotalCases": 6,
+      "maxBlockedRequestsReachingProvider": 0
+    }
+  },
+  "mutation": {
+    "minTotalMutationScorePct": 90,
+    "lastObservedTotalMutationScorePct": 92.17,
+    "excludedModules": ["packages/pii-engine/src/validators.ts"]
+  }
+}

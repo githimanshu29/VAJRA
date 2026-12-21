@@ -9,6 +9,7 @@
     { "path": "./packages/vault" },
     { "path": "./packages/warden" },
     { "path": "./packages/lexicon" },
+    { "path": "./packages/cortex" },
     { "path": "./packages/testkit" },
     { "path": "./apps/api" },
     { "path": "./packages/shieldbench" }

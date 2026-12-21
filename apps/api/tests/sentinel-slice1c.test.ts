@@ -48,6 +48,12 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           applicationId: APP_A,
           keyHash: hashFull,
           scopes: ['chat:complete', 'requests:read', 'decisions:read', 'audit:read'],
+          allowedPurposes: [
+            'phase0_eval_allowed',
+            'phase0_eval_blocked_marker',
+            'phase0_eval_blocked_tag',
+            'phase0_eval_review',
+          ],
           keyStatus: 'active',
           expiresAt: null,
           rotationExpiresAt: null,
@@ -63,6 +69,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           applicationId: APP_A,
           keyHash: hashReadOnly,
           scopes: ['requests:read'],
+          allowedPurposes: [],
           keyStatus: 'active',
           expiresAt: null,
           rotationExpiresAt: null,
@@ -78,6 +85,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
           applicationId: APP_A,
           keyHash: hashRevoked,
           scopes: ['chat:complete'],
+          allowedPurposes: [],
           keyStatus: 'revoked',
           expiresAt: null,
           rotationExpiresAt: null,
@@ -357,5 +365,191 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
       .set('authorization', `Bearer ${keyFull.plaintextKey}`)
       .send(buildAllowedChatRequest());
     expect(thirdRes.status).toBe(200);
+  });
+
+  it('derives keyed pseudonymous dataPrincipalRef, fails closed without secret, and never forwards raw value', async () => {
+    const rawPrincipal = 'raw-customer-email@example.test';
+    const mockProvider = createRecordingMockProvider();
+    const beginChatRequest = vi.fn((_input: { readonly dataPrincipalRef?: string | undefined }) =>
+      Promise.resolve({ created: true as const, requestId: crypto.randomUUID() }),
+    );
+    const repo: SentinelRepository = {
+      beginChatRequest,
+      recordDecision: vi.fn(() => Promise.resolve()),
+      finalizeRequestOutcome: vi.fn(() => Promise.resolve()),
+      reapStuckRequests: vi.fn(() => Promise.resolve({ reapedCount: 0, reapedRequestIds: [] })),
+      getRequestById: vi.fn(() => Promise.resolve(null)),
+      getDecisionById: vi.fn(() => Promise.resolve(null)),
+      listAuditEvents: vi.fn(() => Promise.resolve({ items: [], nextCursor: null, limit: 25 })),
+    };
+
+    // Short secret (<32 bytes) rejected fail-closed at startup.
+    expect(() =>
+      createApp({
+        logger,
+        provider: mockProvider,
+        auth: { repository: makeAuthRepo() },
+        repository: repo,
+        principalRefSecret: Buffer.from('too-short'),
+      }),
+    ).toThrow(/32 bytes/);
+
+    // Missing secret fails closed with 503 when caller supplies dataPrincipalRef.
+    const unconfiguredApp = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+    });
+    const unconfiguredRes = await request(unconfiguredApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { dataPrincipalRef: rawPrincipal },
+      });
+    expect(unconfiguredRes.status).toBe(503);
+    expect(unconfiguredRes.body.error.code).toBe('principal_ref_unavailable');
+    expect(beginChatRequest).not.toHaveBeenCalled();
+    expect(mockProvider.getCallCount()).toBe(0);
+
+    // Configured secret derives dp_v1_<64hex> pseudonym and strips raw metadata before egress.
+    const secret = crypto.randomBytes(32);
+    const configuredApp = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+      principalRefSecret: secret,
+    });
+    const okRes = await request(configuredApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { dataPrincipalRef: rawPrincipal },
+      });
+    expect(okRes.status).toBe(200);
+    expect(beginChatRequest).toHaveBeenCalledTimes(1);
+    const persistedRef = beginChatRequest.mock.calls[0]?.[0]?.dataPrincipalRef;
+    expect(persistedRef).toMatch(/^dp_v1_[a-f0-9]{64}$/);
+    expect(persistedRef).not.toContain(rawPrincipal);
+    expect(JSON.stringify(mockProvider.getCalls()[0]?.payload)).not.toContain(rawPrincipal);
+    expect(JSON.stringify(mockProvider.getCalls()[0]?.payload)).not.toContain('dataPrincipalRef');
+  });
+
+  it('enforces registered application purposes fail-closed without echoing raw purpose or calling provider', async () => {
+    const mockProvider = createRecordingMockProvider();
+    const beginChatRequest = vi.fn(() =>
+      Promise.resolve({ created: true as const, requestId: crypto.randomUUID() }),
+    );
+    const repo: SentinelRepository = {
+      beginChatRequest,
+      recordDecision: vi.fn(() => Promise.resolve()),
+      finalizeRequestOutcome: vi.fn(() => Promise.resolve()),
+      reapStuckRequests: vi.fn(() => Promise.resolve({ reapedCount: 0, reapedRequestIds: [] })),
+      getRequestById: vi.fn(() => Promise.resolve(null)),
+      getDecisionById: vi.fn(() => Promise.resolve(null)),
+      listAuditEvents: vi.fn(() => Promise.resolve({ items: [], nextCursor: null, limit: 25 })),
+    };
+
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+    });
+
+    // Unregistered purpose (including canary string) is rejected 403 with 0 DB writes and 0 provider calls.
+    const rawBadPurpose = 'UNREGISTERED_PURPOSE_CANARY_9876543210';
+    const rejected = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { purpose: rawBadPurpose },
+      });
+    expect(rejected.status).toBe(403);
+    expect(rejected.body.error.code).toBe('unregistered_purpose');
+    expect(rejected.body.error.type).toBe('authorization_error');
+    expect(JSON.stringify(rejected.body)).not.toContain(rawBadPurpose);
+    expect(beginChatRequest).not.toHaveBeenCalled();
+    expect(mockProvider.getCallCount()).toBe(0);
+
+    // Wildcard '*' does NOT bypass exact-match check when purpose is unregistered.
+    const wildcardAttempt = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { purpose: '*' },
+      });
+    expect(wildcardAttempt.status).toBe(403);
+    expect(wildcardAttempt.body.error.code).toBe('unregistered_purpose');
+    expect(beginChatRequest).not.toHaveBeenCalled();
+
+    // Empty allowedPurposes list fails closed for any supplied purpose.
+    const emptyPurposesRepo: ApiKeyLookupRepository = {
+      findByPrefix(prefix) {
+        if (prefix !== keyFull.keyPrefix) {
+          return Promise.resolve(null);
+        }
+        return Promise.resolve({
+          apiKeyId: KEY_A_ID,
+          tenantId: TENANT_A,
+          applicationId: APP_A,
+          keyHash: hashFull,
+          scopes: ['chat:complete'],
+          allowedPurposes: [],
+          keyStatus: 'active',
+          expiresAt: null,
+          rotationExpiresAt: null,
+          tenantStatus: 'active',
+          applicationStatus: 'active',
+        } as ApiKeyLookupRecord);
+      },
+    };
+    const emptyPurposesApp = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: emptyPurposesRepo },
+      repository: repo,
+    });
+    const emptyDenied = await request(emptyPurposesApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest('Hello cleanly'));
+    expect(emptyDenied.status).toBe(403);
+    expect(emptyDenied.body.error.code).toBe('unregistered_purpose');
+    expect(beginChatRequest).not.toHaveBeenCalled();
+    expect(mockProvider.getCallCount()).toBe(0);
+
+    // Omitting metadata.purpose remains allowed (persists purpose: null).
+    const omittedAllowed = await request(emptyPurposesApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+      });
+    expect(omittedAllowed.status).toBe(200);
+    expect(beginChatRequest).toHaveBeenCalledTimes(1);
+    expect(mockProvider.getCallCount()).toBe(1);
+
+    // Registered purpose succeeds and is stripped before provider egress.
+    const allowed = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send(buildAllowedChatRequest('Hello cleanly'));
+    expect(allowed.status).toBe(200);
+    expect(beginChatRequest).toHaveBeenCalledTimes(2);
+    expect(mockProvider.getCallCount()).toBe(2);
+    expect(JSON.stringify(mockProvider.getCalls()[1]?.payload)).not.toContain(
+      'phase0_eval_allowed',
+    );
   });
 });

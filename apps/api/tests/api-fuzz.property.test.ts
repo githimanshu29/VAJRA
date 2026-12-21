@@ -38,6 +38,7 @@ describe('Sentinel API validation fuzzing (fast-check)', () => {
           applicationId: APP_ID,
           keyHash,
           scopes: ['chat:complete', 'requests:read', 'decisions:read', 'audit:read'],
+          allowedPurposes: ['phase0_eval_allowed'],
           keyStatus: 'active',
           expiresAt: null,
           rotationExpiresAt: null,

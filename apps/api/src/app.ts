@@ -2,14 +2,34 @@ import crypto from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
-import type { ApiKeyLookupRepository, VerifiedKeyCache } from '@vajra/auth';
+import type {
+  ApiKeyLookupRepository,
+  ApprovalTokenSigner,
+  ApprovalTokenVerifier,
+  VerifiedKeyCache,
+} from '@vajra/auth';
+import { generateApprovalNonce, hashApprovalNonce } from '@vajra/auth';
+import {
+  createCortexToolGateway,
+  runCortexEvaluation,
+  sanitizeCortexState,
+  type CortexModelAdapter,
+  type CortexToolHandlers,
+  type CortexTracer,
+} from '@vajra/cortex';
 import {
   computeRequestFingerprint,
+  deriveDataPrincipalRef,
   InvalidAuditCursorError,
+  MIN_PRINCIPAL_REF_SECRET_BYTES,
+  type ApprovalRepository,
   type SentinelRepository,
 } from '@vajra/database';
 import { inspectChatMessages, inspectText } from '@vajra/pii-engine';
 import {
+  APPROVAL_DIGEST_VERSION,
+  APPROVAL_TOKEN_HEADER,
+  approvalDecisionRequestSchema,
   auditEventsQuerySchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
@@ -18,7 +38,11 @@ import {
   policyDecisionSchema,
   uuidParamSchema,
   type ApiErrorResponse,
+  type ApprovalDecisionResponse,
+  type ApprovalPreviewResponse,
+  type ApprovalTokenClaims,
   type ChatMessage,
+  type CortexBudget,
   type HealthLiveResponse,
   type HealthReadyResponse,
   type IdempotentReplayResponse,
@@ -35,6 +59,7 @@ import {
 import {
   evaluateOutputPolicy,
   isActionablePiiFinding,
+  maxRestriction,
   phase2PolicyEngine,
   type PolicyEngine,
 } from '@vajra/warden';
@@ -73,6 +98,19 @@ export type ChatRedactionTransformer = (
   input: ChatRedactionTransformerInput,
 ) => Promise<ChatRedactionTransformerResult> | ChatRedactionTransformerResult;
 
+export interface SentinelApprovalOptions {
+  readonly repository: ApprovalRepository;
+  readonly signer?: ApprovalTokenSigner | undefined;
+  readonly verifier?: ApprovalTokenVerifier | undefined;
+}
+
+export interface SentinelCortexOptions {
+  readonly adapter: CortexModelAdapter;
+  readonly tracer?: CortexTracer | undefined;
+  readonly budget?: Partial<CortexBudget> | undefined;
+  readonly toolHandlers?: CortexToolHandlers | undefined;
+}
+
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
@@ -82,6 +120,8 @@ export interface CreateAppOptions {
   readonly readinessChecks?: Readonly<Record<string, ReadinessCheck>> | undefined;
   readonly auth?: SentinelAuthOptions | undefined;
   readonly repository?: SentinelRepository | undefined;
+  readonly approvals?: SentinelApprovalOptions | undefined;
+  readonly cortex?: SentinelCortexOptions | undefined;
   readonly rateLimitWindowMs?: number | undefined;
   readonly rateLimitMaxRequests?: number | undefined;
   readonly rateLimitTenantMaxRequests?: number | undefined;
@@ -89,6 +129,12 @@ export interface CreateAppOptions {
   readonly maxConcurrentRequests?: number | undefined;
   readonly redactionMode?: RedactionMode | undefined;
   readonly vault?: VaultService | undefined;
+  /**
+   * Server-side secret (>=32 bytes) used to derive tenant-scoped HMAC-SHA256
+   * `data_principal_ref` pseudonyms. Requests supplying `metadata.dataPrincipalRef`
+   * fail closed with 503 if this secret is unconfigured.
+   */
+  readonly principalRefSecret?: Buffer | undefined;
   /**
    * Optional override for redaction execution. Leave undefined for default Vault masking
    * (or tokenization when `redactionMode: 'tokenize'` and `vault` are provided).
@@ -150,6 +196,12 @@ export function createApp(options: CreateAppOptions): Express {
   if (options.allowUnauthenticatedForTests === true && process.env['NODE_ENV'] === 'production') {
     throw new Error('allowUnauthenticatedForTests must never be enabled in production.');
   }
+  if (
+    options.principalRefSecret !== undefined &&
+    options.principalRefSecret.length < MIN_PRINCIPAL_REF_SECRET_BYTES
+  ) {
+    throw new Error('principalRefSecret must be at least 32 bytes.');
+  }
 
   const app = express();
   const logger = options.logger;
@@ -158,6 +210,10 @@ export function createApp(options: CreateAppOptions): Express {
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
   const repository = options.repository;
+  const approvals = options.approvals;
+  const cortex = options.cortex;
+  const principalRefSecret =
+    options.principalRefSecret !== undefined ? Buffer.from(options.principalRefSecret) : undefined;
   const authEnabled = options.auth !== undefined;
   const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
   const redactionMode = options.redactionMode ?? 'mask';
@@ -378,10 +434,144 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    const requestedPurpose = parsedRequest.data.metadata?.purpose;
+    if (
+      auth !== undefined &&
+      requestedPurpose !== undefined &&
+      !auth.allowedPurposes.includes(requestedPurpose)
+    ) {
+      // Never log or echo raw caller-supplied purpose values (could carry PII).
+      logger.info(
+        {
+          requestId,
+          tenantId: auth.tenantId,
+          applicationId: auth.applicationId,
+          apiKeyId: auth.apiKeyId,
+        },
+        'purpose_rejected_unregistered',
+      );
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'unregistered_purpose',
+          type: 'authorization_error',
+          message: 'Requested processing purpose is not registered for this application.',
+          requestId,
+        },
+      };
+      res.status(403).json(errorBody);
+      return;
+    }
+
+    const requestHash = computeRequestFingerprint(parsedRequest.data);
+    const rawApprovalToken = req.header(APPROVAL_TOKEN_HEADER);
+    let verifiedApproval: ApprovalTokenClaims | undefined;
+    if (rawApprovalToken !== undefined) {
+      if (auth === undefined || repository === undefined || approvals?.verifier === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'approval_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Approval verification service is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const verified = approvals.verifier.verify(rawApprovalToken);
+      if (!verified.ok) {
+        const isExpired = verified.reason === 'expired';
+        logger.info(
+          { requestId, tenantId: auth.tenantId, reason: verified.reason },
+          'approval_token_rejected',
+        );
+        res.status(401).json({
+          error: {
+            code: isExpired ? 'approval_token_expired' : 'invalid_approval_token',
+            type: 'authentication_error',
+            message: isExpired ? 'Approval token has expired.' : 'Approval token is invalid.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const claims = verified.claims;
+      if (claims.tenantId !== auth.tenantId || claims.applicationId !== auth.applicationId) {
+        res.status(403).json({
+          error: {
+            code: 'invalid_approval_token',
+            type: 'authorization_error',
+            message: 'Approval token is not valid for this tenant or application.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (claims.payloadDigest !== requestHash) {
+        res.status(409).json({
+          error: {
+            code: 'approval_payload_mismatch',
+            type: 'conflict_error',
+            message: 'Resubmitted payload digest does not match the approved request.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const originalPreview = await approvals.repository.getPendingApprovalPreview(
+        auth.tenantId,
+        claims.requestId,
+      );
+      if (
+        originalPreview === null ||
+        originalPreview.decisionId !== claims.decisionId ||
+        originalPreview.applicationId !== auth.applicationId ||
+        originalPreview.requestHash !== claims.payloadDigest ||
+        originalPreview.status !== 'pending_approval' ||
+        originalPreview.finalDecision !== 'REQUIRE_HUMAN_APPROVAL'
+      ) {
+        res.status(409).json({
+          error: {
+            code: 'approval_policy_stale',
+            type: 'conflict_error',
+            message: 'Original pending approval record is no longer valid.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      verifiedApproval = claims;
+    }
+
+    let dataPrincipalRef: string | undefined;
+    const rawPrincipalRef = parsedRequest.data.metadata?.dataPrincipalRef;
+    if (rawPrincipalRef !== undefined) {
+      if (principalRefSecret === undefined) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'principal_ref_unavailable',
+            type: 'service_unavailable',
+            message: 'Principal pseudonymization key is not configured.',
+            requestId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+      dataPrincipalRef = deriveDataPrincipalRef(
+        auth?.tenantId ?? '00000000-0000-4000-8000-000000000000',
+        rawPrincipalRef,
+        principalRefSecret,
+      );
+    }
+
     let persistedRequestId: string | undefined;
     if (repository !== undefined && auth !== undefined) {
       try {
-        const requestHash = computeRequestFingerprint(parsedRequest.data);
         const began = await repository.beginChatRequest({
           tenantId: auth.tenantId,
           applicationId: auth.applicationId,
@@ -389,6 +579,7 @@ export function createApp(options: CreateAppOptions): Express {
           correlationId: requestId,
           idempotencyKey,
           requestHash,
+          dataPrincipalRef,
           model: parsedRequest.data.model,
           purpose: parsedRequest.data.metadata?.purpose,
         });
@@ -523,8 +714,113 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
-    const decision = decisionResult.data;
+    let decision = decisionResult.data;
     res.setHeader('x-vajra-decision-id', decision.decisionId);
+
+    // Optional Phase 4 Cortex enrichment strictly for `agentic_analysis` requests.
+    // Monotonic invariant: Cortex may ONLY tighten `decision.decision`, never relax it.
+    if (
+      cortex !== undefined &&
+      decision.route === 'agentic_analysis' &&
+      decision.decision !== 'BLOCK'
+    ) {
+      const tenantIdForCortex = auth?.tenantId ?? '00000000-0000-4000-8000-000000000000';
+      const cortexRequestId = persistedRequestId ?? requestId;
+      const sanitizedState = sanitizeCortexState({
+        tenantId: tenantIdForCortex,
+        requestId: cortexRequestId,
+        request: parsedRequest.data,
+        dataPrincipalRef: dataPrincipalRef ?? null,
+        inspections: inspectionResults,
+        decision,
+      });
+      const defaultHandlers: CortexToolHandlers = {
+        searchLexicon: () => Promise.resolve([]),
+        lookupConsent: () => Promise.resolve(sanitizedState.consentSummary),
+      };
+      const toolGateway = createCortexToolGateway({
+        tenantId: tenantIdForCortex,
+        jurisdiction: sanitizedState.jurisdiction,
+        dataPrincipalRef: sanitizedState.dataPrincipalRef,
+        registeredPurpose: sanitizedState.registeredPurpose,
+        policyVersion: decision.policyVersion,
+        activeRuleIds: decision.ruleIds,
+        maxToolCalls: cortex.budget?.maxToolCalls ?? 6,
+        handlers: cortex.toolHandlers ?? defaultHandlers,
+      });
+
+      try {
+        const cortexResult = await runCortexEvaluation({
+          state: sanitizedState,
+          adapter: cortex.adapter,
+          toolGateway,
+          budget: cortex.budget,
+        });
+        const tightened = maxRestriction(decision.decision, [cortexResult.finalDecision]);
+        const nextRuleIds = [...decision.ruleIds];
+        if (cortexResult.failedClosed && !nextRuleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')) {
+          nextRuleIds.push('VAJRA-P4-CORTEX-FAILCLOSED-001');
+        } else if (
+          tightened !== decision.decision &&
+          !nextRuleIds.includes('VAJRA-P4-CORTEX-TIGHTENED-001')
+        ) {
+          nextRuleIds.push('VAJRA-P4-CORTEX-TIGHTENED-001');
+        }
+        decision = {
+          ...decision,
+          decision: tightened,
+          ruleIds: nextRuleIds,
+          reasonCode:
+            tightened !== decision.decision
+              ? cortexResult.failureReason !== null
+                ? `cortex_fail_closed_${cortexResult.failureReason}`
+                : 'cortex_tightened_decision'
+              : decision.reasonCode,
+        };
+        await cortex.tracer?.recordRun({
+          runName: 'sentinel.cortex.evaluate',
+          threadId: cortexResult.threadId,
+          inputs: {
+            baseDecision: sanitizedState.baseDecision,
+            entityTypes: [...new Set(sanitizedState.findingSummaries.map((f) => f.entityType))],
+            obfuscationDetected: sanitizedState.obfuscationDetected,
+            policyVersion: decision.policyVersion,
+          },
+          outputs: {
+            finalDecision: decision.decision,
+            failedClosed: cortexResult.failedClosed,
+            failureReason: cortexResult.failureReason,
+            verifiedCitationCount: cortexResult.verifiedCitationCount,
+          },
+          durationMs: cortexResult.durationMs,
+          metadata: {
+            adapterId: cortexResult.adapterId,
+            adapterVersion: cortexResult.adapterVersion,
+            stepsUsed: cortexResult.stepsUsed,
+            toolCallsUsed: cortexResult.toolCallsUsed,
+            tokensUsed: cortexResult.tokensUsed,
+          },
+        });
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            decisionId: decision.decisionId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'cortex_evaluation_failed_closed',
+        );
+        const escalated = maxRestriction(decision.decision, ['REQUIRE_HUMAN_APPROVAL']);
+        decision = {
+          ...decision,
+          decision: escalated,
+          ruleIds: decision.ruleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')
+            ? decision.ruleIds
+            : [...decision.ruleIds, 'VAJRA-P4-CORTEX-FAILCLOSED-001'],
+          reasonCode: 'cortex_fail_closed_exception',
+        };
+      }
+    }
 
     const safeRecordDecision = async (
       status: 'processing' | 'blocked' | 'pending_approval' | 'failed',
@@ -609,7 +905,80 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
-    if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
+    if (verifiedApproval !== undefined) {
+      if (decision.policyVersion !== verifiedApproval.policyVersion) {
+        await safeRecordDecision('failed', 409, true);
+        res.status(409).json({
+          error: {
+            code: 'approval_policy_stale',
+            type: 'conflict_error',
+            message: 'Policy version changed after approval; a fresh review is required.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (
+        decision.decision === 'REQUIRE_HUMAN_APPROVAL' &&
+        !decision.ruleIds.every((ruleId) => verifiedApproval.approvedRuleIds.includes(ruleId))
+      ) {
+        await safeRecordDecision('failed', 409, true);
+        res.status(409).json({
+          error: {
+            code: 'approval_insufficient',
+            type: 'conflict_error',
+            message: 'Approval token does not cover all current review rules.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (auth === undefined || approvals === undefined || persistedRequestId === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'approval_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Approval consumption service is unavailable.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const consumed = await approvals.repository.consumeApprovalGrantAtomic({
+        tenantId: auth.tenantId,
+        approvalId: verifiedApproval.approvalId,
+        nonceHash: hashApprovalNonce(verifiedApproval.nonce),
+        consumedByRequestId: persistedRequestId,
+      });
+      if (!consumed) {
+        await safeRecordDecision('failed', 409, true);
+        res.status(409).json({
+          error: {
+            code: 'approval_token_replayed',
+            type: 'conflict_error',
+            message: 'Approval token has already been used, expired, or revoked.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      logger.info(
+        {
+          requestId,
+          tenantId: auth.tenantId,
+          decisionId: decision.decisionId,
+          approvalId: verifiedApproval.approvalId,
+          approverId: verifiedApproval.approverId,
+        },
+        'approval_token_consumed',
+      );
+    } else if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
       const persisted = await safeRecordDecision('pending_approval', 202, false);
       if (!persisted) {
         const errorBody: ApiErrorResponse = {
@@ -638,8 +1007,14 @@ export function createApp(options: CreateAppOptions): Express {
     // Strip caller-supplied internal metadata before crossing the provider boundary.
     const { metadata: _internalMetadata, ...rawProviderPayload } = parsedRequest.data;
     let outboundPayload = rawProviderPayload;
+    const hasActionableInputPii = inspectionResults.some((entry) =>
+      entry.findings.some(isActionablePiiFinding),
+    );
+    const shouldRedactInput =
+      decision.decision === 'ALLOW_REDACTED' ||
+      (verifiedApproval !== undefined && hasActionableInputPii);
 
-    if (decision.decision === 'ALLOW_REDACTED') {
+    if (shouldRedactInput) {
       if (defaultRedactionTransformer === null) {
         const persisted = await safeRecordDecision('failed', 503, true);
         if (!persisted) {
@@ -681,7 +1056,6 @@ export function createApp(options: CreateAppOptions): Express {
           ...rawProviderPayload,
           messages: transformed.messages,
         };
-        res.setHeader('x-vajra-input-redacted', 'true');
         logger.info(
           {
             requestId,
@@ -714,6 +1088,96 @@ export function createApp(options: CreateAppOptions): Express {
         } satisfies ApiErrorResponse);
         return;
       }
+    }
+
+    // Mandatory independent egress re-scan gate on EVERY outbound provider request
+    // (both ALLOW_UNMODIFIED and ALLOW_REDACTED). Catches failed redaction, unsafe
+    // transformer mutations, or buggy policy bypasses; cannot catch identifiers
+    // missed by the detector on both passes.
+    try {
+      const egressInspections = inspectChatMessages(outboundPayload.messages);
+      const residualEntityTypes = new Set<string>();
+      let failedMessageCount = 0;
+      let hasObfuscationWithFinding = false;
+
+      for (const entry of egressInspections) {
+        const actionable = entry.result.findings.filter(isActionablePiiFinding);
+        const obfuscatedFinding =
+          entry.result.obfuscationDetected && entry.result.findings.length > 0;
+        if (actionable.length > 0 || obfuscatedFinding) {
+          failedMessageCount += 1;
+          if (obfuscatedFinding) {
+            hasObfuscationWithFinding = true;
+          }
+          for (const finding of actionable) {
+            residualEntityTypes.add(finding.entityType);
+          }
+        }
+      }
+
+      if (failedMessageCount > 0) {
+        logger.error(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            decision: decision.decision,
+            failedMessageCount,
+            entityTypes: [...residualEntityTypes],
+            hasObfuscationWithFinding,
+          },
+          'egress_verification_failed_closed',
+        );
+        const persisted = await safeRecordDecision('failed', 503, true);
+        if (!persisted) {
+          res.status(503).json({
+            error: {
+              code: 'persistence_unavailable',
+              type: 'service_unavailable',
+              message: 'Decision persistence failed; request was blocked fail-closed.',
+              requestId,
+              decisionId: decision.decisionId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        res.status(503).json({
+          error: {
+            code: 'egress_verification_failed',
+            type: 'policy_violation',
+            message: 'Outbound payload failed final egress verification and was blocked.',
+            requestId,
+            decisionId: decision.decisionId,
+            ruleIds: ['VAJRA-P3-EGRESS-VERIFY-001'],
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+    } catch (err) {
+      logger.error(
+        {
+          requestId,
+          ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+          decisionId: decision.decisionId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'egress_verification_error_failed_closed',
+      );
+      await safeRecordDecision('failed', 503, true);
+      res.status(503).json({
+        error: {
+          code: 'egress_verification_unavailable',
+          type: 'service_unavailable',
+          message: 'Final egress verification failed; request was blocked fail-closed.',
+          requestId,
+          decisionId: decision.decisionId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    if (shouldRedactInput) {
+      res.setHeader('x-vajra-input-redacted', 'true');
     }
 
     // Persist decision BEFORE outbound provider egress; fail closed if audit write fails.
@@ -871,6 +1335,255 @@ export function createApp(options: CreateAppOptions): Express {
       res.status(503).json(errorBody);
     }
   });
+
+  app.get(
+    '/v1/approvals/:requestId/preview',
+    createScopeGuard(['approvals:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (approvals === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'approval_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Approval repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedId = uuidParamSchema.safeParse(req.params['requestId']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Request ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const data = await approvals.repository.getPendingApprovalPreview(
+        auth.tenantId,
+        parsedId.data,
+      );
+      if (data === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Approval request not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const preview: ApprovalPreviewResponse = {
+        requestId: data.requestId,
+        decisionId: data.decisionId,
+        status: data.status,
+        model: data.model,
+        purpose: data.purpose,
+        dataPrincipalRef: data.dataPrincipalRef,
+        baseDecision: data.baseDecision,
+        finalDecision: data.finalDecision,
+        policyVersion: data.policyVersion,
+        reasonCode: data.reasonCode,
+        ruleIds: [...data.ruleIds],
+        createdAt: data.createdAt.toISOString(),
+      };
+      res.status(200).json(preview);
+    },
+  );
+
+  app.post(
+    '/v1/approvals/:requestId/decide',
+    createScopeGuard(['approvals:decide'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (approvals === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'approval_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Approval service is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedId = uuidParamSchema.safeParse(req.params['requestId']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Request ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedBody = approvalDecisionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request',
+            type: 'invalid_request_error',
+            message: 'Approval decision payload failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedBody.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const preview = await approvals.repository.getPendingApprovalPreview(
+        auth.tenantId,
+        parsedId.data,
+      );
+      if (preview === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Approval request not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (
+        preview.status !== 'pending_approval' ||
+        preview.finalDecision !== 'REQUIRE_HUMAN_APPROVAL'
+      ) {
+        res.status(409).json({
+          error: {
+            code: 'decision_not_approvable',
+            type: 'conflict_error',
+            message: 'Only pending REQUIRE_HUMAN_APPROVAL decisions can be decided.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (parsedBody.data.decision === 'reject') {
+        const rejected = await approvals.repository.recordApprovalRejection({
+          tenantId: auth.tenantId,
+          requestId: preview.requestId,
+          decisionId: preview.decisionId,
+          correlationId: requestId,
+          approverId: auth.apiKeyId,
+          approverActorType: 'api_key',
+          policyVersion: preview.policyVersion,
+        });
+        if (!rejected) {
+          res.status(409).json({
+            error: {
+              code: 'decision_not_approvable',
+              type: 'conflict_error',
+              message: 'Approval request is no longer pending.',
+              requestId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        res.status(200).json({
+          status: 'rejected',
+          requestId: preview.requestId,
+          decisionId: preview.decisionId,
+        } satisfies ApprovalDecisionResponse);
+        return;
+      }
+
+      if (approvals.signer === undefined || preview.requestHash === null) {
+        res.status(503).json({
+          error: {
+            code: 'approval_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Approval token signer or request digest is unavailable.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + parsedBody.data.ttlSeconds * 1000);
+      const approvalId = crypto.randomUUID();
+      const nonce = generateApprovalNonce();
+      const nonceHash = hashApprovalNonce(nonce);
+
+      await approvals.repository.createApprovalGrant({
+        id: approvalId,
+        tenantId: auth.tenantId,
+        applicationId: preview.applicationId,
+        requestId: preview.requestId,
+        decisionId: preview.decisionId,
+        correlationId: requestId,
+        payloadDigest: preview.requestHash,
+        digestVersion: APPROVAL_DIGEST_VERSION,
+        policyVersion: preview.policyVersion,
+        decisionVersion: 1,
+        approvedRuleIds: [...preview.ruleIds],
+        approverId: auth.apiKeyId,
+        approverActorType: 'api_key',
+        nonceHash,
+        expiresAt,
+      });
+
+      const approvalToken = approvals.signer.sign({
+        approvalId,
+        tenantId: auth.tenantId,
+        applicationId: preview.applicationId,
+        requestId: preview.requestId,
+        decisionId: preview.decisionId,
+        payloadDigest: preview.requestHash,
+        digestVersion: APPROVAL_DIGEST_VERSION,
+        policyVersion: preview.policyVersion,
+        decisionVersion: 1,
+        approvedRuleIds: [...preview.ruleIds],
+        approverId: auth.apiKeyId,
+        issuedAt: now.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        nonce,
+      });
+
+      res.status(200).json({
+        status: 'approved',
+        approvalId,
+        requestId: preview.requestId,
+        decisionId: preview.decisionId,
+        expiresAt: expiresAt.toISOString(),
+        approvalToken,
+      } satisfies ApprovalDecisionResponse);
+    },
+  );
 
   app.get(
     '/v1/requests/:id',

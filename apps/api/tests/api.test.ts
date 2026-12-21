@@ -292,4 +292,257 @@ describe('Sentinel API (@vajra/api)', () => {
     expect(res.body.error.code).toBe('redaction_unavailable');
     expect(mockProvider.getCallCount()).toBe(0);
   });
+
+  it('enforces Output DLP parity for probable, possible, and obfuscated provider outputs', async () => {
+    const synthPan = 'ABCPZ1234K';
+    const synthBank = '12345678901234';
+    const badUid = '234567890120'; // Fails Verhoeff (valid check for 23456789012 is computed != 0)
+
+    // 1. Probable findings (bank account + context-cued typo Aadhaar) are masked.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: `Check khata no: ${synthBank} and My Aadhaar is ${badUid}.`,
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-output-redacted']).toBe('true');
+      const content = res.body.choices[0]?.message?.content ?? '';
+      expect(content).toContain('[REDACTED_IN_BANK_ACCOUNT]');
+      expect(content).toContain('[REDACTED_IN_AADHAAR]');
+      expect(content).not.toContain(synthBank);
+      expect(content).not.toContain(badUid);
+      expect(readLogs()).not.toContain(synthBank);
+      expect(readLogs()).not.toContain(badUid);
+    }
+
+    // 2. Possible bare ambiguous candidate (no context cue) is allowed unmodified in output.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: 'Invoice 202612219999 confirmed.',
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-output-redacted']).toBeUndefined();
+      expect(res.body.choices[0]?.message?.content).toBe('Invoice 202612219999 confirmed.');
+    }
+
+    // 3. Zero-width obfuscated PAN echoed by provider is blocked (503) without echoing PII.
+    {
+      const obfPan = Array.from(synthPan).join('\u200B');
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: `Echo ${obfPan}`,
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('output_policy_violation');
+      expect(res.body.error.ruleIds).toContain('VAJRA-P2-OUT-BLOCK-OBFUSCATED-001');
+      expect(JSON.stringify(res.body)).not.toContain(obfPan);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(readLogs()).not.toContain(obfPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+  });
+
+  it('enforces mandatory egress re-scan on both ALLOW_REDACTED and ALLOW_UNMODIFIED paths', async () => {
+    const synthPan = 'ABCPZ1234K';
+    const synthPhone = '+91 9876543210';
+    const obfPan = Array.from(synthPan).join('\u200B');
+
+    // 1. ALLOW_REDACTED with buggy transformer that fails to redact PAN -> 503, 0 provider calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: (input) => ({
+          messages: [...input.messages],
+          redactedCount: 0,
+          entityTypes: [],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Please verify PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(res.headers['x-vajra-input-redacted']).toBeUndefined();
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+
+    // 2. ALLOW_REDACTED with buggy transformer that introduces obfuscated PII -> 503, 0 calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: () => ({
+          messages: [{ role: 'user', content: `Rewritten ${obfPan}` }],
+          redactedCount: 1,
+          entityTypes: ['IN_PAN'],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Please verify PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(readLogs()).not.toContain(obfPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+
+    // 3. ALLOW_UNMODIFIED from a buggy/bypassing policyEngine on a request with PII -> 503, 0 calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const bypassingEngine: PolicyEngine = {
+        policyVersion: 'bypass-bug-v0',
+        evaluate() {
+          return {
+            decisionId: crypto.randomUUID(),
+            decision: 'ALLOW_UNMODIFIED',
+            baseDecision: 'ALLOW_UNMODIFIED',
+            route: 'deterministic_fast_path',
+            policyVersion: 'bypass-bug-v0',
+            ruleIds: [],
+            reasonCode: 'buggy_allow',
+            evaluatedAt: new Date().toISOString(),
+          };
+        },
+      };
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        policyEngine: bypassingEngine,
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Call ${synthPhone} for PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(JSON.stringify(res.body)).not.toContain('9876543210');
+      expect(readLogs()).not.toContain(synthPan);
+      expect(readLogs()).not.toContain('9876543210');
+    }
+
+    // 4. Control: ALLOW_UNMODIFIED with bare ambiguous `possible` candidate still passes egress.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Invoice 202612219999 confirmed.'));
+
+      expect(res.status).toBe(200);
+      expect(mockProvider.getCallCount()).toBe(1);
+    }
+  });
+
+  it('redacts cross-message same-role PAN across both messages and skips role boundaries', async () => {
+    // 1. Adjacent user messages splitting ABCPE1234F -> both fragments redacted, surrounding text intact.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'user', content: '1234F please verify.' },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-input-redacted']).toBe('true');
+      const sentMessages = mockProvider.getCalls()[0]?.payload.messages ?? [];
+      expect(sentMessages[0]?.content).toBe('My PAN is [REDACTED_IN_PAN]');
+      expect(sentMessages[1]?.content).toBe('[REDACTED_IN_PAN] please verify.');
+      expect(readLogs()).not.toContain('ABCPE');
+      expect(readLogs()).not.toContain('1234F');
+    }
+
+    // 2. Buggy transformer leaving cross-message fragments unredacted -> egress re-scan blocks (503).
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: (input) => ({
+          messages: [...input.messages],
+          redactedCount: 0,
+          entityTypes: [],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'user', content: '1234F please verify.' },
+          ],
+        });
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+    }
+
+    // 3. Role boundary (user + assistant) is never joined.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'assistant', content: '1234F is a suffix example.' },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-input-redacted']).toBeUndefined();
+      const sentMessages = mockProvider.getCalls()[0]?.payload.messages ?? [];
+      expect(sentMessages[0]?.content).toBe('My PAN is ABCPE');
+      expect(sentMessages[1]?.content).toBe('1234F is a suffix example.');
+    }
+  });
 });

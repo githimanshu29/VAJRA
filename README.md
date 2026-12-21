@@ -4,23 +4,23 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project.
 
-> **Current status:** **Phase 3 complete and verified locally** (package version `0.1.0`; Phase 1 tag `v0.2.0-sentinel`, Phase 2 ready `v0.3.0-warden`, Phase 3 ready `v0.4.0-lexicon`). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–007`), OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.1.1`), `@vajra/vault`, Phase 2 deterministic Warden (`phase2PolicyEngine` + Output DLP), `@vajra/lexicon` (privacy-gated policy ingestion + hybrid RRF + citation verification), ShieldBench (`EC-0001`–`EC-0004`), StrykerJS mutation testing, and Testcontainers integration suites are verified.
+> **Current status:** **Phase 4 complete and verified locally** (package version `0.1.0`; Phase 1 `v0.2.0-sentinel`, Phase 2 `v0.3.0-warden`, Phase 3 `v0.4.0-lexicon`, Phase 4 `v0.5.0-cortex`). Sentinel, Argon2id + Ed25519 approval tokens, hardened PostgreSQL/`pgvector` `FORCE RLS` (migrations `000–013`), isolated `langgraph_checkpoint` schema, registered application purposes, keyed `data_principal_ref` pseudonyms, OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.3.0`), `@vajra/vault`, Phase 2 deterministic Warden (Output DLP parity + mandatory egress re-scan), `@vajra/lexicon` (hybrid RRF + citation checks), `@vajra/cortex` (LangGraph 4-agent workflow + Tool Gateway + PII-scrubbed tracing), ShieldBench (`EC-0001`–`EC-0006` + baseline regression gates), [ADR-0006](docs/adr/0006-signed-approval-resume-protocol.md), [ADR-0007](docs/adr/0007-cortex-langgraph-and-pii-scrubbed-tracing.md), nightly StrykerJS CI, and Testcontainers suites are verified.
 
 ## Subsystems
 
-| Codename                                 | Responsibility                                                        | Authority                          |
-| ---------------------------------------- | --------------------------------------------------------------------- | ---------------------------------- |
-| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, validation, persistence, proxy        | Accept/reject API requests         |
-| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, dummy-hash timing guard, opt-in cache, HMAC | Verifies caller & tenant identity  |
-| **Database** (`packages/database`)       | Drizzle schema, migrations `000–007`, `FORCE RLS`, repositories       | Enforces tenant isolation in DB    |
-| **PII Engine** (`packages/pii-engine`)   | Offset-mapped views & 8 structured Indian PII detectors (`v0.1.1`)    | Privacy-safe findings (no raw PII) |
-| **Warden** (`packages/warden`)           | Phase 2 deterministic rules, Output DLP & monotonic decision lattice  | Final security authority           |
-| **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption        | Applies approved transformations   |
-| **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks)    | Authorized evidence only           |
-| **Cortex** _(Phase 4)_                   | LangGraph.js orchestration and specialist agents                      | Recommendations; tighten only      |
-| **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                                   | Tests isolated environments only   |
-| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                | Records security-relevant evidence |
-| **ShieldBench** (`packages/shieldbench`) | Datasets, Eval Cards, ablations, CI gates                             | Measures system behavior           |
+| Codename                                 | Responsibility                                                               | Authority                          |
+| ---------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- |
+| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, purposes, approvals, egress re-scan, proxy   | Accept/reject API requests         |
+| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, Ed25519 approval tokens (`kid`), cache, HMAC       | Verifies caller, tenant & grants   |
+| **Database** (`packages/database`)       | Drizzle schema, migrations `000–013`, `FORCE RLS`, repositories              | Enforces tenant isolation in DB    |
+| **PII Engine** (`packages/pii-engine`)   | 4 offset-mapped views, 8 Indian detectors (`v0.3.0`), cross-msg same-role    | Privacy-safe findings (no raw PII) |
+| **Warden** (`packages/warden`)           | Confidence-tiered rules, Output DLP parity & monotonic decision lattice      | Final security authority           |
+| **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption               | Applies approved transformations   |
+| **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks)           | Authorized evidence only           |
+| **Cortex** (`packages/cortex`)           | LangGraph.js 4-agent workflow, Tool Gateway, isolated checkpoints, tracing   | Recommendations; tighten only      |
+| **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                                          | Tests isolated environments only   |
+| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                       | Records security-relevant evidence |
+| **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`), Eval Cards (`EC-0001`–`EC-0006`), baselines & CI gates | Measures system behavior           |
 
 ## Core Security Invariant
 
@@ -28,68 +28,88 @@
 ALLOW_UNMODIFIED < ALLOW_REDACTED < REQUIRE_HUMAN_APPROVAL < BLOCK
 ```
 
-Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, persistence failures across any decision branch, `tokenize` mode without a configured `VaultService`, and outbound Verhoeff-valid Aadhaar leaks **fail closed**.
+Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, unregistered processing purposes, missing `PRINCIPAL_REF_SECRET` when `metadata.dataPrincipalRef` is sent, persistence failures across any decision branch, `tokenize` mode without a configured `VaultService`, invalid/forged Cortex outputs, residual actionable/obfuscated findings on the **mandatory egress re-scan** (both `ALLOW_UNMODIFIED` and `ALLOW_REDACTED`), and outbound Verhoeff-valid Aadhaar or obfuscated-finding leaks **fail closed**.
 
 ## Prerequisites
 
 - Node.js `>=22.13.0` (LTS recommended)
 - npm `>=10.0.0` (uses **npm workspaces** — not pnpm)
-- Docker Desktop _(required for `npm run test:integration` and optional local `infra/compose/docker-compose.yml`)_
+- Docker Desktop _(required for `npm run test:integration`, `npm run eval:lexicon`, and optional local `infra/compose/docker-compose.yml`)_
 
 ## Verification Commands
 
 ```bash
 npm install
-npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (EC-0001 & EC-0002)
-npm run eval:pii              # Per-entity PII benchmark on 520-case synthetic corpus with frozen held-out split (EC-0003)
-npm run test:mutation         # StrykerJS mutation tests on critical Warden, Vault redaction, and overlap modules
-npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel E2E, and authenticated EC-0001
-npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas
-npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner (000-007)
+npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (EC-0001, EC-0002 + security baseline)
+npm run eval:pii              # PII benchmark on v1 (520 cases) + v2 (121 cases) enforced against baselines/pii-v2-baseline.json
+npm run eval:lexicon          # Testcontainers pgvector Lexicon 5-arm ablation enforced against baselines/lexicon-baseline.json
+npm run eval:cortex           # EC-0006 Cortex monotonic authority, trace scrub, fault trials & deterministic-vs-agentic ablation
+npm run test:mutation         # StrykerJS mutation tests on critical Warden, Vault redaction, and overlap modules (nightly CI workflow)
+npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel, approvals, checkpoints, Lexicon & EC-0004
+npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas (run npm run build first)
+npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner (000-013)
 ```
 
 Bootstrapping a fresh PostgreSQL / Neon database (role separation strictly enforced):
 
 ```powershell
-# ADMIN_DATABASE_URL runs 000/001/003/005 (extensions, roles, auth_lookup function ownership)
-# MIGRATION_DATABASE_URL runs 002/004/006 as non-superuser migration_owner
+# ADMIN_DATABASE_URL runs 000/001/003/005/010/012 (extensions, roles, auth_lookup ownership, langgraph_checkpoint schema)
+# MIGRATION_DATABASE_URL runs 002/004/006/007/008/009/011/013 as non-superuser migration_owner
 $env:ADMIN_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/vajra"
 $env:MIGRATION_DATABASE_URL="postgresql://migration_owner:<password>@localhost:5432/vajra"
 npm run db:bootstrap
 ```
 
-## Database Runtime Privileges (`app_runtime` after migration `006`)
+### Notable Governance Environment Variables
 
-- `tenants`, `tenant_members`, `applications`, `api_keys`, `consent_records`: **`SELECT` only** (scoped by `FORCE RLS`).
-- `processing_requests`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, route, http_status, completed_at)` only** (immutable tenant/key/idempotency/hash/model columns cannot be altered).
+- `PRINCIPAL_REF_SECRET` (optional, `>=32` bytes): derives tenant-scoped HMAC-SHA256 `dp_v1_<64hex>` `data_principal_ref` pseudonyms from `metadata.dataPrincipalRef` (stripped before provider egress). Requests supplying `metadata.dataPrincipalRef` fail closed (`503 principal_ref_unavailable`) if unset.
+- `AUTH_CACHE_TTL_MS` (default `0`): opt-in short-TTL verified API-key cache (`0` = instant revocation).
+- `TRUST_PROXY` (default `false`): configure explicitly behind reverse proxies.
+
+## Database Runtime Privileges (`app_runtime` & `checkpoint_runtime` after migrations `000–013`)
+
+- `tenants`, `tenant_members`, `applications` (incl. `allowed_purposes`), `api_keys`, `consent_records`, and all 4 Lexicon tables: **`SELECT` only** for `app_runtime` (scoped by `FORCE RLS`).
+- `processing_requests`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, route, http_status, completed_at)` only**.
+- `cortex_threads`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, updated_at, expires_at)` only**; internal LangGraph tables live in `langgraph_checkpoint` owned outside `app_runtime` (DML-only `checkpoint_runtime` after `setupCortexCheckpointTables()`).
+- `approval_grants`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (state, consumed_at, consumed_by_request_id)` only** (bindings and `nonce_hash` are immutable).
 - `security_decisions`, `audit_events`: append-only **`SELECT`, `INSERT` only**.
 - `vajra_schema_migrations`: inaccessible to `app_runtime`.
-- Pre-auth API-key lookup runs exclusively through `public.vajra_auth_lookup_api_key(text)` owned by `auth_lookup` (`NOLOGIN`, `NOBYPASSRLS`, column-level `SELECT` on 3 tables).
+- Pre-auth API-key lookup runs exclusively through `public.vajra_auth_lookup_api_key(text)` (`v3`, returning `allowed_purposes`) owned by `auth_lookup` (`NOLOGIN`, `NOBYPASSRLS`).
 
 ## Current Endpoints (`@vajra/api` — see [openapi.json](docs/api/openapi.json))
 
 - `GET /health/live` — unauthenticated liveness probe
 - `GET /health/ready` — unauthenticated readiness probe (`503` if any check fails)
-- `POST /v1/chat/completions` — OpenAI-compatible strict subset (scope: `chat:complete`, non-streaming only, caller `metadata` stripped before provider egress; matching `Idempotency-Key` + canonical request hash returns `200` **status replay** metadata, mismatch returns `409`; oversized bodies return `413`)
+- `POST /v1/chat/completions` — OpenAI-compatible strict subset (scope: `chat:complete`, non-streaming only, caller `metadata` stripped before provider egress; unregistered `metadata.purpose` returns `403 unregistered_purpose`; matching `Idempotency-Key` + `sha256-canon-v1` hash returns `200` **status replay** metadata, mismatch returns `409`; optional `X-VAJRA-Approval-Token` single-use Ed25519 approval resume per [ADR-0006](docs/adr/0006-signed-approval-resume-protocol.md); oversized bodies return `413`; mandatory egress re-scan runs before every provider call)
+- `GET /v1/approvals/:requestId/preview` — privacy-safe pending approval metadata preview (scope: `approvals:read`, zero raw prompts/PII)
+- `POST /v1/approvals/:requestId/decide` — approve (mint single-use Ed25519 token) or reject pending review requests (scope: `approvals:decide`; `BLOCK` returns `409 decision_not_approvable`)
 - `GET /v1/requests/:id` — tenant-scoped processing request metadata (scope: `requests:read`)
 - `GET /v1/decisions/:id` — tenant-scoped security decision metadata (scope: `decisions:read`)
 - `GET /v1/audit-events` — keyset-paginated tenant-scoped audit metadata (scope: `audit:read`)
 
-## Eval Cards & Benchmarks
+## Eval Cards, Baselines & Benchmarks
 
-- `npm run eval:smoke` runs **`EC-0001`** (`seam_unauthenticated` no-egress invariants) and **`EC-0002`** (inbound PII masking, Aadhaar block, obfuscation escalation, Output DLP).
-- `npm run test:integration` runs **`EC-0001`** in **`authenticated_postgres`** mode (real `@node-rs/argon2` keys, `app_runtime` with migration `006` grants, real `FORCE RLS` persistence, zero `allowUnauthenticatedForTests`).
-- `npm run eval:pii` runs **`EC-0003`** across 520 synthetic cases (`310` dev / `210` frozen held-out, SHA-256 locked). See [phase2-pii-baseline.md](docs/benchmark-reports/phase2-pii-baseline.md) for per-entity precision/recall/F1 and StrykerJS mutation scores (`92.17%` across 4 critical modules).
-- `npm run test:integration` also runs **`EC-0004`** (`packages/shieldbench/tests/ec-0004.integration.test.ts`), measuring 5 Lexicon retrieval arms on real PostgreSQL + `pgvector`. See [phase3-lexicon-ablation.md](docs/benchmark-reports/phase3-lexicon-ablation.md).
+- `docs/benchmark-reports/baselines/` holds version-controlled regression gates (`pii-v2-baseline.json`, `lexicon-baseline.json`, `security-baseline.json`). Never silently overwrite accepted baselines; see [baselines/README.md](docs/benchmark-reports/baselines/README.md).
+- `npm run eval:smoke` runs **`EC-0001`** and **`EC-0002`**, validated against `security-baseline.json`.
+- `npm run test:integration` runs **`EC-0001`** (`authenticated_postgres`), **`EC-0004`** (Lexicon 5-arm ablation), RLS matrix (`000–013`), auth, Sentinel E2E, isolated `PostgresSaver` checkpointing, and concurrent ADR-0006 approval resume (`[200, 409]`).
+- `npm run eval:pii` runs **`EC-0003`** (`pii-corpus-v1`, 520 cases) and **`EC-0005`** (`pii-corpus-v2`, 121 cases), validated against `pii-v2-baseline.json`. See [phase2-pii-baseline.md](docs/benchmark-reports/phase2-pii-baseline.md) and [EC-0005](docs/eval-cards/EC-0005-phase3-1-pii-v2-hardening.md).
+- `npm run eval:lexicon` runs **`EC-0004`**, validated against `lexicon-baseline.json`. See [phase3-lexicon-ablation.md](docs/benchmark-reports/phase3-lexicon-ablation.md).
+- `npm run eval:cortex` runs **`EC-0006`**, measuring monotonic authority, trace scrubbing, fault trials, and deterministic-vs-Cortex paired ablation. See [EC-0006](docs/eval-cards/EC-0006-cortex-ablation-and-approvals.md) and [phase4-cortex-ablation.md](docs/benchmark-reports/phase4-cortex-ablation.md).
+- `.github/workflows/nightly-mutation.yml` runs `npm run test:mutation` daily at `02:00 UTC`.
 
 ## Known Limitations
 
-- `@vajra/pii-engine` (`v0.1.1`) covers 8 structured deterministic Indian PII detectors + 4 offset-mapped views; free-text names/addresses (especially Hinglish) and space-separated PAN (`ABCPZ 1234 K`) are not yet covered.
-- `@vajra/lexicon` uses `vajra-local-hash@1.0.0` (deterministic lexical feature-hash baseline, `384` dims) and exact `pgvector` search; neural embeddings, cross-encoder reranking, and HNSW indexing are not yet integrated.
-- `EC-0003` uses deterministic synthetic templates (correlated, not independent real-world user trials); do not apply the Rule of Three (`3/N`) or treat synthetic `1.0000` F1 as real-world recall.
-- `packages/pii-engine/src/validators.ts` is excluded from default `npm run test:mutation` (170 static Verhoeff table mutants + loop-bound timeouts); covered by deterministic vector and `fast-check` tests instead.
+- `@vajra/cortex` ships `createDeterministicCortexAdapter()` (offline baseline; `304` simulated tokens/case) — live LLM adapters and risk-score calibration for ambiguous bare 12-digit candidates (`CORTEX-A18` in [phase4-cortex-ablation.md](docs/benchmark-reports/phase4-cortex-ablation.md)) remain follow-ups.
+- `apps/api/src/server.ts` does not yet wire Cortex, Ed25519 approval keys, or Postgres consent lookups from env by default (`X-VAJRA-Approval-Token` fails closed `503` until configured).
+- Phase 4 approval endpoints enforce scoped API keys (`approvals:read`, `approvals:decide`); human OIDC RBAC sessions and moving token minting out of `app_runtime` wait for Phase 7.
+- `012_phase4_checkpoint_schema.sql` grants `USAGE, CREATE` on `langgraph_checkpoint` to `checkpoint_runtime`; removing `CREATE` is a follow-up now that `setupCortexCheckpointTables()` runs via admin.
+- `@vajra/pii-engine` (`v0.3.0`) covers 8 structured deterministic Indian PII detectors (`confirmed`/`probable`/`possible` — format validation ≠ identity verification); free-text names and addresses (English or Hinglish) are not yet covered.
+- Frozen held-out label flaw disclosed honestly: `PII-V2-SHNG-H04` (`'Node pool 98765 43210 scaled.'`) in `pii-corpus-v2.ts` remains unmutated (`53/54`) until a future `pii-corpus-v3` dataset.
+- The mandatory egress re-scan catches redaction/transformer defects and policy bypasses, **not** identifiers missed by `@vajra/pii-engine` on both passes.
+- `metadata.purpose` omission remains permitted (`purpose: null`); no admin API exists yet to manage `applications.allowed_purposes`.
+- `@vajra/lexicon` uses `vajra-local-hash@1.0.0` (lexical feature-hash baseline, `384` dims) and exact `pgvector` search.
+- `packages/pii-engine/src/validators.ts` is excluded from default `npm run test:mutation` (170 static Verhoeff table mutants).
 - `apps/api/src/server.ts` defaults to `redactionMode: 'mask'`; `InMemoryTokenMappingStore` and `createLocalEnvKms` are dev/test adapters pending production KMS and encrypted persistent mapping storage.
-- No Cortex agents (Phase 4), RedForge (Phase 5), Ledger hash-chaining / OpenTelemetry / Sentry (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
-- Rate limiting (`IP`, `tenant`, `API key`), concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` verified-key cache (default `0`, instant revocation) are per-instance. Set `TRUST_PROXY` explicitly behind a reverse proxy.
-- `reapStuckRequests()` is exposed on `SentinelRepository` for recovering stale `processing` requests per tenant; automated background scheduling waits for `pg-boss` / `apps/worker`.
+- No RedForge (Phase 5), distributed OpenTelemetry/Sentry/Ledger hash chain (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
+- Rate limiting, concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` cache are per-instance.
 - No external LLM provider adapter is configured in `apps/api/src/server.ts`; outbound calls fail closed.

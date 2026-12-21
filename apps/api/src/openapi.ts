@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import {
   apiErrorResponseSchema,
+  approvalDecisionRequestSchema,
+  approvalDecisionResponseSchema,
+  approvalPreviewResponseSchema,
   auditEventRecordSchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
@@ -71,6 +74,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         ChatCompletionResponse: toOpenApiSchema(chatCompletionResponseSchema),
         IdempotentReplayResponse: toOpenApiSchema(idempotentReplayResponseSchema),
         PendingApprovalResponse: toOpenApiSchema(pendingApprovalResponseSchema),
+        ApprovalPreviewResponse: toOpenApiSchema(approvalPreviewResponseSchema),
+        ApprovalDecisionRequest: toOpenApiSchema(approvalDecisionRequestSchema),
+        ApprovalDecisionResponse: toOpenApiSchema(approvalDecisionResponseSchema),
         ProcessingRequestRecord: toOpenApiSchema(processingRequestRecordSchema),
         SecurityDecisionRecord: toOpenApiSchema(securityDecisionRecordSchema),
         AuditEventRecord: toOpenApiSchema(auditEventRecordSchema),
@@ -150,6 +156,14 @@ export function buildOpenApiDocument(): Record<string, unknown> {
               description:
                 'Optional tenant-scoped idempotency key. Same key + same canonical request hash returns 200 status replay metadata (not the cached completion body); same key + different payload returns 409.',
             },
+            {
+              name: 'X-VAJRA-Approval-Token',
+              in: 'header',
+              required: false,
+              schema: { type: 'string', minLength: 1 },
+              description:
+                'Optional single-use Ed25519 approval token (ADR-0006) accompanying resubmission of an exact pending_approval payload. Re-runs auth, purpose check, PII inspection, Warden, Vault redaction, and egress verification.',
+            },
           ],
           requestBody: {
             required: true,
@@ -184,13 +198,87 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             },
             '400': errorResponse('Malformed JSON, invalid Idempotency-Key, or schema error'),
             '401': errorResponse('Missing, invalid, conflicting, revoked, or expired API key'),
-            '403': errorResponse('Blocked by Warden policy or API key missing chat:complete scope'),
+            '403': errorResponse(
+              'Blocked by Warden policy, unregistered application processing purpose, or API key missing chat:complete scope',
+            ),
             '409': errorResponse('Duplicate Idempotency-Key with different request payload'),
             '413': errorResponse('Request body exceeds maximum allowed size'),
             '429': errorResponse('IP, tenant, or API-key rate limit exceeded'),
             '503': errorResponse(
               'Fail-closed policy/persistence/redaction/provider/concurrency error',
             ),
+          },
+        },
+      },
+      '/v1/approvals/{requestId}/preview': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Fetch privacy-safe preview of a pending human-approval request',
+          'x-vajra-required-scopes': ['approvals:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'requestId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Privacy-safe approval preview (no raw prompts or raw PII)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ApprovalPreviewResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing approvals:read scope'),
+            '404': errorResponse('Approval request not found in authenticated tenant scope'),
+            '503': errorResponse('Approval service unavailable'),
+          },
+        },
+      },
+      '/v1/approvals/{requestId}/decide': {
+        post: {
+          tags: ['Governance'],
+          summary: 'Approve (mint one-time Ed25519 token) or reject a pending review request',
+          'x-vajra-required-scopes': ['approvals:decide'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'requestId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ApprovalDecisionRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                'Approval decision recorded (one-time token returned once when approved)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ApprovalDecisionResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter or decision payload'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing approvals:decide scope'),
+            '404': errorResponse('Approval request not found in authenticated tenant scope'),
+            '409': errorResponse('Decision is not a pending REQUIRE_HUMAN_APPROVAL record'),
+            '503': errorResponse('Approval service or signer unavailable'),
           },
         },
       },

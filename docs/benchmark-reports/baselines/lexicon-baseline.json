@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-21",
+  "policyNote": "Accepted Phase 3/3.3 Lexicon baseline for vajra-local-hash@1.0.0 on phase3-lexicon-corpus-v1.0.0. Never silently overwrite; updating requires a documented evaluation comparison and review.",
+  "datasetVersion": "phase3-lexicon-corpus-v1.0.0",
+  "embeddingModel": "vajra-local-hash",
+  "embeddingVersion": "1.0.0",
+  "arms": {
+    "sparse_fts": {
+      "minRecallAt3": 0.25,
+      "minRecallAt5": 0.25,
+      "minMrr": 0.25,
+      "minNdcgAt5": 0.25,
+      "minValidCitationRate": 1,
+      "maxForgedCitationAcceptedCount": 0,
+      "maxStaleVersionRetrievalCount": 0,
+      "maxUnauthorizedRetrievalCount": 0,
+      "maxCrossTenantLeakCount": 0
+    },
+    "dense_vector": {
+      "minRecallAt3": 1,
+      "minRecallAt5": 1,
+      "minMrr": 0.9583,
+      "minNdcgAt5": 0.9692,
+      "minValidCitationRate": 1,
+      "maxForgedCitationAcceptedCount": 0,
+      "maxStaleVersionRetrievalCount": 0,
+      "maxUnauthorizedRetrievalCount": 0,
+      "maxCrossTenantLeakCount": 0
+    },
+    "hybrid_rrf": {
+      "minRecallAt3": 1,
+      "minRecallAt5": 1,
+      "minMrr": 0.9583,
+      "minNdcgAt5": 0.9692,
+      "minValidCitationRate": 1,
+      "maxForgedCitationAcceptedCount": 0,
+      "maxStaleVersionRetrievalCount": 0,
+      "maxUnauthorizedRetrievalCount": 0,
+      "maxCrossTenantLeakCount": 0
+    },
+    "hybrid_rrf_rerank_lexical": {
+      "minRecallAt3": 1,
+      "minRecallAt5": 1,
+      "minMrr": 0.9583,
+      "minNdcgAt5": 0.9692,
+      "minValidCitationRate": 1,
+      "maxForgedCitationAcceptedCount": 0,
+      "maxStaleVersionRetrievalCount": 0,
+      "maxUnauthorizedRetrievalCount": 0,
+      "maxCrossTenantLeakCount": 0
+    },
+    "hybrid_rrf_parent_expanded": {
+      "minRecallAt3": 1,
+      "minRecallAt5": 1,
+      "minMrr": 0.9583,
+      "minNdcgAt5": 0.9692,
+      "minValidCitationRate": 1,
+      "maxForgedCitationAcceptedCount": 0,
+      "maxStaleVersionRetrievalCount": 0,
+      "maxUnauthorizedRetrievalCount": 0,
+      "maxCrossTenantLeakCount": 0
+    }
+  }
+}

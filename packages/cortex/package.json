@@ -1,0 +1,25 @@
+{
+  "name": "@vajra/cortex",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@langchain/core": "^1.3.4",
+    "@langchain/langgraph": "^1.8.1",
+    "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
+    "@vajra/database": "0.1.0",
+    "@vajra/lexicon": "0.1.0",
+    "@vajra/pii-engine": "0.1.0",
+    "@vajra/shared-types": "0.1.0",
+    "@vajra/warden": "0.1.0",
+    "zod": "^4.0.0"
+  }
+}

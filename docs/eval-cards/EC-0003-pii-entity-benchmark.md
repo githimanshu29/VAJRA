@@ -40,7 +40,7 @@ Full entity/slice tables and StrykerJS breakdown live in [phase2-pii-baseline.md
 
 ## Version Metadata
 
-- Detector version: `0.1.1`
+- Detector version: `0.1.1` _(historical baseline above; re-verified with `0.1.2` Task 1, `0.2.0` Task 2, and `0.3.0` Phase 3.1 Task 5 on unchanged frozen `v1` hash `750d1dafea4a6279a7aefcfb9acdd6b9966b9e1ef7f3389f636bc54b3c59d828`. Under `0.3.0`, spaced-PAN gap closed: `IN_PAN` dev `0.8704 -> 1.0000` (`54/54`), held-out `0.8684 -> 1.0000` (`38/38`), `undetectedActionablePiiOpportunities`: `7/200 -> 0/200` dev, `5/140 -> 0/140` held-out; `IN_AADHAAR` dev retains `6` invalid-checksum UUID `FP`, `0` validation `FP`)_
 - Policy / Warden version: `phase2-deterministic-v0.2.0`
 - External LLM calls/cost: `$0.00` (offline deterministic run)
 

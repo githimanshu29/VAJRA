@@ -1,4 +1,5 @@
 import type {
+  PiiConfidenceTier,
   PiiEntityType,
   PiiFinding,
   PiiSensitivity,
@@ -10,6 +11,12 @@ const VALIDATION_RANK: Readonly<Record<PiiValidationStatus, number>> = {
   invalid: 0,
   unknown: 1,
   valid: 2,
+};
+
+const CONFIDENCE_TIER_RANK: Readonly<Record<PiiConfidenceTier, number>> = {
+  possible: 0,
+  probable: 1,
+  confirmed: 2,
 };
 
 const SENSITIVITY_RANK: Readonly<Record<PiiSensitivity, number>> = {
@@ -44,6 +51,11 @@ function compareCandidates(a: PiiFinding, b: PiiFinding): number {
   const valDiff = VALIDATION_RANK[b.validationStatus] - VALIDATION_RANK[a.validationStatus];
   if (valDiff !== 0) {
     return valDiff;
+  }
+
+  const tierDiff = CONFIDENCE_TIER_RANK[b.confidenceTier] - CONFIDENCE_TIER_RANK[a.confidenceTier];
+  if (tierDiff !== 0) {
+    return tierDiff;
   }
 
   const sensDiff = SENSITIVITY_RANK[b.sensitivity] - SENSITIVITY_RANK[a.sensitivity];

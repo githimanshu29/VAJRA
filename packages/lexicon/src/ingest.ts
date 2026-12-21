@@ -105,9 +105,7 @@ export async function preparePolicyIngestion(
   // Privacy gate: reject accidental ingestion of actionable personal identifiers.
   const inspection = inspectText(normalized);
   const actionable = inspection.findings.filter(
-    (finding) =>
-      finding.validationStatus === 'valid' ||
-      (finding.entityType === 'IN_BANK_ACCOUNT' && finding.validationStatus === 'unknown'),
+    (finding) => finding.confidenceTier === 'confirmed' || finding.confidenceTier === 'probable',
   );
   if (actionable.length > 0) {
     const types = [...new Set(actionable.map((finding) => finding.entityType))].sort();

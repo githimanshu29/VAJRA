@@ -9,9 +9,11 @@ import {
   createPostgresLexiconRetriever,
 } from '@vajra/lexicon';
 import {
+  evaluateLexiconBaseline,
   LEXICON_CORPUS_V1_POLICIES,
   LEXICON_TENANT_A,
   LEXICON_TENANT_B,
+  loadLexiconBaseline,
   runLexiconAblation,
 } from '@vajra/shieldbench';
 
@@ -113,5 +115,11 @@ describe('ShieldBench EC-0004: Lexicon retrieval ablations & isolation (Testcont
       expect(arm.forgedCitationAcceptedCount).toBe(0);
       expect(arm.validCitationRate).toBe(1);
     }
+
+    const baseline = await loadLexiconBaseline();
+    expect(evaluateLexiconBaseline(report, baseline)).toEqual({
+      passed: true,
+      violations: [],
+    });
   });
 });

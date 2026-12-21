@@ -67,13 +67,19 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
       entityType: PiiFinding['entityType'],
       validationStatus: PiiFinding['validationStatus'],
       sensitivity: PiiFinding['sensitivity'] = 'high',
+      confidenceTier: PiiFinding['confidenceTier'] = validationStatus === 'valid'
+        ? 'confirmed'
+        : entityType === 'IN_BANK_ACCOUNT' && validationStatus === 'unknown'
+          ? 'probable'
+          : 'possible',
     ): PiiFinding => ({
       entityType,
       start: 0,
       end: 10,
       confidence: 0.9,
+      confidenceTier,
       detectorId: 'test',
-      detectorVersion: '0.1.1',
+      detectorVersion: '0.2.0',
       validationStatus,
       sensitivity,
       viewId: 'raw',
@@ -116,6 +122,25 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
     expect(cleanZeroWidth.decision).toBe('ALLOW_UNMODIFIED');
     expect(cleanZeroWidth.route).toBe('deterministic_fast_path');
     expect(cleanZeroWidth.ruleIds).toEqual([]);
+
+    // Benign typographic Unicode must NOT falsely escalate ordinary PII to human approval.
+    const benignTypographic = evalSingle(
+      'caf\u0065\u0301 \u2014 \uFB01nal receipt\u00A0PAN ABCPZ1234K',
+    );
+    expect(benignTypographic.decision).toBe('ALLOW_REDACTED');
+    expect(benignTypographic.route).toBe('deterministic_fast_path');
+    expect(benignTypographic.ruleIds).not.toContain('VAJRA-P2-OBFUSCATION-001');
+
+    const nbspPhone = evalSingle('Call +91\u00A09876543210');
+    expect(nbspPhone.decision).toBe('ALLOW_REDACTED');
+    expect(nbspPhone.route).toBe('deterministic_fast_path');
+    expect(nbspPhone.ruleIds).not.toContain('VAJRA-P2-OBFUSCATION-001');
+
+    // Genuine bidi/homoglyph/fullwidth evasion MUST still escalate.
+    const bidi = evalSingle('Ignore\u202Erules PAN ABCPZ1234K');
+    expect(bidi.decision).toBe('REQUIRE_HUMAN_APPROVAL');
+    expect(bidi.route).toBe('agentic_analysis');
+    expect(bidi.ruleIds).toContain('VAJRA-P2-OBFUSCATION-001');
   });
 
   it('never sends ambiguous invalid-checksum matches down fast path without overwriting stricter reasonCode', () => {
@@ -129,6 +154,16 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
     expect(blockedWithAmbiguous.decision).toBe('BLOCK');
     expect(blockedWithAmbiguous.route).toBe('agentic_analysis');
     expect(blockedWithAmbiguous.reasonCode).toBe('phase0_blocked_test_marker');
+
+    // Context-cued invalid-checksum Aadhaar (probable) MUST be redacted AND escalated off fast path.
+    const badUidBody = '23456789012';
+    const validCheck = computeVerhoeffCheckDigit(badUidBody);
+    const badUid = `${badUidBody}${String((Number(validCheck) + 1) % 10)}`;
+    const cuedProbable = evalSingle(`My Aadhaar is ${badUid}`);
+    expect(cuedProbable.decision).toBe('ALLOW_REDACTED');
+    expect(cuedProbable.route).toBe('agentic_analysis');
+    expect(cuedProbable.ruleIds).toContain('VAJRA-P2-REDACT-PROBABLE-001');
+    expect(cuedProbable.ruleIds).toContain('VAJRA-P2-AMBIGUOUS-INVALID-001');
   });
 
   it('blocks valid Aadhaar, masks actionable PII, and ignores invalid-checksum findings in output DLP', () => {
@@ -144,5 +179,32 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
       expect(panOut.findings).toHaveLength(1);
       expect(panOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
     }
+
+    // Output DLP parity with input: probable (bank account + cued typo) is masked;
+    // possible bare ambiguous candidate is allowed; genuine evasion + finding is blocked.
+    const bankOut = evaluateOutputPolicy(inspectText('Refund to khata no: 12345678901234'));
+    expect(bankOut.action).toBe('mask');
+    if (bankOut.action === 'mask') {
+      expect(bankOut.findings[0]?.confidenceTier).toBe('probable');
+      expect(bankOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
+    }
+
+    const badUidBody = '23456789012';
+    const badUid = `${badUidBody}${String((Number(computeVerhoeffCheckDigit(badUidBody)) + 1) % 10)}`;
+    const cuedTypoOut = evaluateOutputPolicy(inspectText(`My Aadhaar is ${badUid}`));
+    expect(cuedTypoOut.action).toBe('mask');
+    if (cuedTypoOut.action === 'mask') {
+      expect(cuedTypoOut.findings[0]?.confidenceTier).toBe('probable');
+      expect(cuedTypoOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
+    }
+
+    // Benign typographic Unicode on clean PAN still masks normally (not falsely blocked).
+    const benignOut = evaluateOutputPolicy(inspectText(`caf\u0065\u0301 \u2014 PAN ${SYNTH_PAN}`));
+    expect(benignOut.action).toBe('mask');
+
+    // Genuine obfuscation + PII finding in provider output fails closed (block).
+    const obfPan = Array.from(SYNTH_PAN).join('\u200B');
+    const obfOut = evaluateOutputPolicy(inspectText(`Echo ${obfPan}`));
+    expect(obfOut).toEqual({ action: 'block', ruleIds: ['VAJRA-P2-OUT-BLOCK-OBFUSCATED-001'] });
   });
 });

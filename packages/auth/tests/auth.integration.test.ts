@@ -67,9 +67,9 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
       [TENANT_A, TENANT_B],
     );
     await adminPool.query(
-      `INSERT INTO public.applications (id, tenant_id, name, slug) VALUES
-        ($1, $3, 'App A', 'app-a'),
-        ($2, $4, 'App B', 'app-b');`,
+      `INSERT INTO public.applications (id, tenant_id, name, slug, allowed_purposes) VALUES
+        ($1, $3, 'App A', 'app-a', ARRAY['support_chat']),
+        ($2, $4, 'App B', 'app-b', '{}'::text[]);`,
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
 
@@ -138,6 +138,7 @@ describe('@vajra/auth PostgreSQL integration (Testcontainers + app_runtime)', ()
     if (active.ok) {
       expect(active.context.tenantId).toBe(TENANT_A);
       expect(active.context.applicationId).toBe(APP_A);
+      expect(active.context.allowedPurposes).toEqual(['support_chat']);
       expect(active.context.keyStatus).toBe('active');
     }
 

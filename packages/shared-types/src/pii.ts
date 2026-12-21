@@ -15,6 +15,15 @@ export type PiiEntityType = z.infer<typeof piiEntityTypeSchema>;
 export const piiValidationStatusSchema = z.enum(['valid', 'invalid', 'unknown']);
 export type PiiValidationStatus = z.infer<typeof piiValidationStatusSchema>;
 
+/**
+ * Policy confidence tier retained alongside numeric `confidence`:
+ * - `confirmed`: format/checksum validation passed. Does NOT prove issuance or identity ownership.
+ * - `probable`: strong format or explicit contextual cue (e.g., bank cue or labeled ID typo) — redact.
+ * - `possible`: weak/ambiguous format-only candidate without cue/checksum — no redaction by default; track misses.
+ */
+export const piiConfidenceTierSchema = z.enum(['confirmed', 'probable', 'possible']);
+export type PiiConfidenceTier = z.infer<typeof piiConfidenceTierSchema>;
+
 export const piiSensitivitySchema = z.enum(['low', 'high', 'restricted']);
 export type PiiSensitivity = z.infer<typeof piiSensitivitySchema>;
 
@@ -30,6 +39,7 @@ export const piiFindingSchema = z.strictObject({
   start: z.number().int().min(0),
   end: z.number().int().min(1),
   confidence: z.number().min(0).max(1),
+  confidenceTier: piiConfidenceTierSchema,
   detectorId: z.string().min(1).max(128),
   detectorVersion: z.string().min(1).max(64),
   validationStatus: piiValidationStatusSchema,

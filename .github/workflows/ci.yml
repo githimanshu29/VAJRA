@@ -78,6 +78,12 @@ jobs:
       - name: Run Testcontainers integration tests
         run: npm run test:integration
 
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Run ShieldBench Lexicon baseline gate (EC-0004)
+        run: npm run eval:lexicon
+
   secret-scan:
     name: Secret Scan (gitleaks)
     runs-on: ubuntu-latest
