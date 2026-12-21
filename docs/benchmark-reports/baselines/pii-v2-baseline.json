@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-21",
+  "policyNote": "Accepted Phase 3.1/3.3 PII baseline for @vajra/pii-engine@0.3.0. Never silently overwrite; updating requires a documented evaluation comparison and review.",
+  "v1": {
+    "datasetVersion": "phase2-pii-corpus-v1.0.0",
+    "dev": {
+      "datasetHashSha256": "e72cc3086ce1c3f868057ba4540c8ce4599111dc97740a1f1ee8f77457a67d79",
+      "maxFalseFastPathCount": 0,
+      "maxDecisionUnderRestrictionCount": 0,
+      "maxUndetectedActionablePiiOpportunities": 0,
+      "minEntityMetrics": {
+        "IN_PAN": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_AADHAAR": { "precision": 0.9077, "recall": 1, "f1": 0.9516 },
+        "IN_PHONE": { "precision": 1, "recall": 1, "f1": 1 },
+        "EMAIL": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_UPI": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_IFSC": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_GSTIN": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_BANK_ACCOUNT": { "precision": 1, "recall": 1, "f1": 1 }
+      }
+    },
+    "heldOut": {
+      "datasetHashSha256": "750d1dafea4a6279a7aefcfb9acdd6b9966b9e1ef7f3389f636bc54b3c59d828",
+      "maxFalseFastPathCount": 0,
+      "maxDecisionUnderRestrictionCount": 0,
+      "maxUndetectedActionablePiiOpportunities": 0,
+      "minEntityMetrics": {
+        "IN_PAN": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_AADHAAR": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_PHONE": { "precision": 1, "recall": 1, "f1": 1 },
+        "EMAIL": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_UPI": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_IFSC": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_GSTIN": { "precision": 1, "recall": 1, "f1": 1 },
+        "IN_BANK_ACCOUNT": { "precision": 1, "recall": 1, "f1": 1 }
+      }
+    }
+  },
+  "v2": {
+    "datasetVersion": "phase3.1-pii-corpus-v2.0.0",
+    "dev": {
+      "datasetHashSha256": "10b08ff6f7c85662b96891d9f8faaf7fe3aadfbcb80fd4d848e12f6062781bc4",
+      "minExactMatches": 67,
+      "maxFalseEscalations": 0,
+      "maxMissedObfuscations": 0,
+      "maxUnderRestrictedCount": 0
+    },
+    "heldOut": {
+      "datasetHashSha256": "66f1dd6a8e12b048a706fe888dd0a80ad14d8d2e8690f3a44d372beec76bd53a",
+      "minExactMatches": 53,
+      "maxFalseEscalations": 0,
+      "maxMissedObfuscations": 0,
+      "maxUnderRestrictedCount": 0
+    }
+  }
+}

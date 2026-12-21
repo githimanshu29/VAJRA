@@ -1,6 +1,7 @@
 export * from './datasets/lexicon-corpus-v1.js';
 export * from './datasets/pii-corpus-v1.js';
 export * from './datasets/pii-corpus-v2.js';
+export * from './evals/baseline-gates.js';
 export * from './evals/ec-0001-blocked-request-no-egress.js';
 export * from './evals/ec-0002-pii-redaction-no-leak.js';
 export * from './evals/lexicon-ablation.js';

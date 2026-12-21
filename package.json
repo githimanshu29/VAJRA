@@ -27,6 +27,7 @@
     "test:mutation": "stryker run",
     "eval:smoke": "tsx packages/shieldbench/src/cli/smoke.ts",
     "eval:pii": "tsx packages/shieldbench/src/cli/benchmark-pii.ts",
+    "eval:lexicon": "tsx packages/shieldbench/src/cli/benchmark-lexicon.ts",
     "openapi:generate": "tsx apps/api/src/cli/generate-openapi.ts",
     "db:generate": "npm run db:generate --workspace=@vajra/database",
     "db:migrate": "npm run build --workspace=@vajra/database && npm run db:migrate --workspace=@vajra/database",
