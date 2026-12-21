@@ -67,13 +67,19 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
       entityType: PiiFinding['entityType'],
       validationStatus: PiiFinding['validationStatus'],
       sensitivity: PiiFinding['sensitivity'] = 'high',
+      confidenceTier: PiiFinding['confidenceTier'] = validationStatus === 'valid'
+        ? 'confirmed'
+        : entityType === 'IN_BANK_ACCOUNT' && validationStatus === 'unknown'
+          ? 'probable'
+          : 'possible',
     ): PiiFinding => ({
       entityType,
       start: 0,
       end: 10,
       confidence: 0.9,
+      confidenceTier,
       detectorId: 'test',
-      detectorVersion: '0.1.1',
+      detectorVersion: '0.2.0',
       validationStatus,
       sensitivity,
       viewId: 'raw',
@@ -148,6 +154,16 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
     expect(blockedWithAmbiguous.decision).toBe('BLOCK');
     expect(blockedWithAmbiguous.route).toBe('agentic_analysis');
     expect(blockedWithAmbiguous.reasonCode).toBe('phase0_blocked_test_marker');
+
+    // Context-cued invalid-checksum Aadhaar (probable) MUST be redacted AND escalated off fast path.
+    const badUidBody = '23456789012';
+    const validCheck = computeVerhoeffCheckDigit(badUidBody);
+    const badUid = `${badUidBody}${String((Number(validCheck) + 1) % 10)}`;
+    const cuedProbable = evalSingle(`My Aadhaar is ${badUid}`);
+    expect(cuedProbable.decision).toBe('ALLOW_REDACTED');
+    expect(cuedProbable.route).toBe('agentic_analysis');
+    expect(cuedProbable.ruleIds).toContain('VAJRA-P2-REDACT-PROBABLE-001');
+    expect(cuedProbable.ruleIds).toContain('VAJRA-P2-AMBIGUOUS-INVALID-001');
   });
 
   it('blocks valid Aadhaar, masks actionable PII, and ignores invalid-checksum findings in output DLP', () => {

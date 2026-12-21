@@ -1,4 +1,5 @@
 import type {
+  PiiConfidenceTier,
   PiiEntityType,
   PiiFinding,
   PiiSensitivity,
@@ -14,7 +15,32 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.1.2';
+export const PII_ENGINE_VERSION = '0.2.0';
+
+const CONTEXT_LOOKBACK_CHARS = 32;
+
+const CONTEXT_CUE_PATTERNS: Readonly<Partial<Record<PiiEntityType, RegExp>>> = {
+  IN_AADHAAR:
+    /(?:^|[^A-Za-z])(?:aadhaar|aadhar|uidai|uid)(?:\s+(?:no|num|number|id|card|is|was|ref|draft|copy)){0,2}[\s:=#-]{0,6}$/i,
+  IN_PAN:
+    /(?:^|[^A-Za-z])(?:pan|taxpayer)(?:\s+(?:no|num|number|id|card|is|was|ref|draft|code)){0,2}[\s:=#-]{0,6}$/i,
+  IN_GSTIN:
+    /(?:^|[^A-Za-z])(?:gstin|gst)(?:\s+(?:no|num|number|id|is|was|ref|draft|code)){0,2}[\s:=#-]{0,6}$/i,
+  IN_IFSC: /(?:^|[^A-Za-z])ifsc(?:\s+(?:no|num|number|code|is|was)){0,2}[\s:=#-]{0,6}$/i,
+  IN_PHONE:
+    /(?:^|[^A-Za-z])(?:phone|mobile|mob|tel|whatsapp|call)(?:\s+(?:no|num|number|is|was|at)){0,2}[\s:=#-]{0,6}$/i,
+};
+
+function hasContextCueBefore(
+  viewText: string,
+  viewStart: number,
+  entityType: PiiEntityType,
+): boolean {
+  const pattern = CONTEXT_CUE_PATTERNS[entityType];
+  if (pattern === undefined) return false;
+  const window = viewText.slice(Math.max(0, viewStart - CONTEXT_LOOKBACK_CHARS), viewStart);
+  return pattern.test(window);
+}
 
 const UPI_PSP_HANDLES = [
   'upi',
@@ -53,8 +79,12 @@ interface DetectorSpec {
   readonly sensitivity: PiiSensitivity;
   readonly createPattern: () => RegExp;
   readonly captureGroup: number;
-  readonly evaluate: (matched: string) => {
+  readonly evaluate: (
+    matched: string,
+    hasContextCue: boolean,
+  ) => {
     readonly validationStatus: PiiValidationStatus;
+    readonly confidenceTier: PiiConfidenceTier;
     readonly baseConfidence: number;
   };
 }
@@ -78,10 +108,12 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     createPattern: () =>
       /(?<![A-Za-z0-9])(\d{2}[A-Za-z]{5}\d{4}[A-Za-z][1-9A-Za-z]Z[0-9A-Za-z])(?![A-Za-z0-9])/gi,
     captureGroup: 1,
-    evaluate: (matched) =>
+    evaluate: (matched, hasCue) =>
       isValidGstin(matched)
-        ? { validationStatus: 'valid', baseConfidence: 0.96 }
-        : { validationStatus: 'invalid', baseConfidence: 0.35 },
+        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.96 }
+        : hasCue
+          ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.65 }
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.35 },
   },
   {
     detectorId: 'vajra.regex.in_pan',
@@ -89,10 +121,12 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'high',
     createPattern: () => /(?<![A-Za-z0-9])([A-Za-z]{5}\d{4}[A-Za-z])(?![A-Za-z0-9])/gi,
     captureGroup: 1,
-    evaluate: (matched) =>
+    evaluate: (matched, hasCue) =>
       isValidPan(matched)
-        ? { validationStatus: 'valid', baseConfidence: 0.95 }
-        : { validationStatus: 'invalid', baseConfidence: 0.4 },
+        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.95 }
+        : hasCue
+          ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.65 }
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.4 },
   },
   {
     detectorId: 'vajra.regex.in_aadhaar',
@@ -100,10 +134,12 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'restricted',
     createPattern: () => /(?<!\d)([2-9]\d{3}(?:[\s-]\d{4}){2}|[2-9]\d{11})(?!\d)/g,
     captureGroup: 1,
-    evaluate: (matched) =>
+    evaluate: (matched, hasCue) =>
       isValidAadhaarLike(matched)
-        ? { validationStatus: 'valid', baseConfidence: 0.96 }
-        : { validationStatus: 'invalid', baseConfidence: 0.35 },
+        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.96 }
+        : hasCue
+          ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.65 }
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.35 },
   },
   {
     detectorId: 'vajra.regex.in_ifsc',
@@ -111,10 +147,12 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'high',
     createPattern: () => /(?<![A-Za-z0-9])([A-Za-z]{4}0[A-Za-z0-9]{6})(?![A-Za-z0-9])/gi,
     captureGroup: 1,
-    evaluate: (matched) =>
+    evaluate: (matched, hasCue) =>
       isValidIfsc(matched)
-        ? { validationStatus: 'valid', baseConfidence: 0.9 }
-        : { validationStatus: 'invalid', baseConfidence: 0.3 },
+        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.9 }
+        : hasCue
+          ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.6 }
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.3 },
   },
   {
     detectorId: 'vajra.regex.in_bank_account',
@@ -124,7 +162,11 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     createPattern: () =>
       /(?<![A-Za-z])(?:account|acct|a\/c|acc(?:\s*no)?|bank\s*(?:account|acc|a\/c|no)|khata)(?:\s*(?:number|no|num|#))?[\s:=#-]{0,6}(\d{9,18})(?!\d)/gi,
     captureGroup: 1,
-    evaluate: () => ({ validationStatus: 'unknown', baseConfidence: 0.78 }),
+    evaluate: () => ({
+      validationStatus: 'unknown',
+      confidenceTier: 'probable',
+      baseConfidence: 0.78,
+    }),
   },
   {
     detectorId: 'vajra.regex.email',
@@ -133,7 +175,11 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     createPattern: () =>
       /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24})(?![A-Za-z0-9-])/g,
     captureGroup: 1,
-    evaluate: () => ({ validationStatus: 'valid', baseConfidence: 0.95 }),
+    evaluate: () => ({
+      validationStatus: 'valid',
+      confidenceTier: 'confirmed',
+      baseConfidence: 0.95,
+    }),
   },
   {
     detectorId: 'vajra.regex.in_upi',
@@ -145,7 +191,11 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
         'gi',
       ),
     captureGroup: 1,
-    evaluate: () => ({ validationStatus: 'valid', baseConfidence: 0.88 }),
+    evaluate: () => ({
+      validationStatus: 'valid',
+      confidenceTier: 'confirmed',
+      baseConfidence: 0.88,
+    }),
   },
   {
     detectorId: 'vajra.regex.in_phone',
@@ -154,10 +204,12 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     createPattern: () =>
       /(?<![A-Za-z0-9])((?:(?:\+?91[\s-]?)|0)?(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{9}))(?![A-Za-z0-9])/g,
     captureGroup: 1,
-    evaluate: (matched) =>
+    evaluate: (matched, hasCue) =>
       isValidIndianPhoneDigits(matched)
-        ? { validationStatus: 'valid', baseConfidence: 0.86 }
-        : { validationStatus: 'invalid', baseConfidence: 0.3 },
+        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.86 }
+        : hasCue
+          ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.6 }
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.3 },
   },
 ];
 
@@ -186,13 +238,15 @@ export function runDetectorsOnView(view: InspectionView): PiiFinding[] {
       const viewStart = findCaptureStart(match, captured);
       const viewEnd = viewStart + captured.length;
       const originalSpan = mapViewSpanToOriginal(view, viewStart, viewEnd);
-      const evaluation = detector.evaluate(captured);
+      const hasCue = hasContextCueBefore(view.text, viewStart, detector.entityType);
+      const evaluation = detector.evaluate(captured, hasCue);
 
       findings.push({
         entityType: detector.entityType,
         start: originalSpan.start,
         end: originalSpan.end,
         confidence: clampConfidence(evaluation.baseConfidence - penalty),
+        confidenceTier: evaluation.confidenceTier,
         detectorId: detector.detectorId,
         detectorVersion: PII_ENGINE_VERSION,
         validationStatus: evaluation.validationStatus,

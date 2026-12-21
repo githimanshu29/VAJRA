@@ -153,4 +153,43 @@ describe('@vajra/pii-engine structured Indian PII detectors', () => {
         .map((f) => sentence.slice(f.start, f.end)),
     ).toEqual(['alice@ybl.com', 'bob@icici.co.in']);
   });
+
+  it('assigns confirmed/probable/possible confidenceTier alongside numeric confidence', () => {
+    // confirmed: format/checksum validated (format validity, NOT identity verification).
+    const confirmedRes = inspectText(`PAN ${SYNTH_PAN}, UID ${SYNTH_AADHAAR_DIGITS}`);
+    expect(confirmedRes.findings.find((f) => f.entityType === 'IN_PAN')?.confidenceTier).toBe(
+      'confirmed',
+    );
+    expect(confirmedRes.findings.find((f) => f.entityType === 'IN_AADHAAR')?.confidenceTier).toBe(
+      'confirmed',
+    );
+
+    // probable: contextual banking cue OR explicit ID cue with failing checksum/holder validation.
+    const bankRes = inspectText('khata no: 12345678901234');
+    expect(bankRes.findings[0]?.confidenceTier).toBe('probable');
+    expect(bankRes.findings[0]?.confidence).toBeGreaterThanOrEqual(0.7);
+
+    const cuedBadUid = inspectText(`My Aadhaar is ${SYNTH_AADHAAR_BAD}`);
+    const uidFinding = cuedBadUid.findings.find((f) => f.entityType === 'IN_AADHAAR');
+    expect(uidFinding?.validationStatus).toBe('invalid');
+    expect(uidFinding?.confidenceTier).toBe('probable');
+    expect(uidFinding?.confidence).toBeGreaterThanOrEqual(0.6);
+
+    const cuedBadPan = inspectText(`PAN: ${SYNTH_INVALID_PAN}`);
+    const panFinding = cuedBadPan.findings.find((f) => f.entityType === 'IN_PAN');
+    expect(panFinding?.validationStatus).toBe('invalid');
+    expect(panFinding?.confidenceTier).toBe('probable');
+
+    // possible: bare ambiguous format-only match with no context cue and failing checksum.
+    const bareBadUid = inspectText('Invoice 202612219999 confirmed.');
+    const bareUidFinding = bareBadUid.findings.find((f) => f.entityType === 'IN_AADHAAR');
+    expect(bareUidFinding?.validationStatus).toBe('invalid');
+    expect(bareUidFinding?.confidenceTier).toBe('possible');
+    expect(bareUidFinding?.confidence).toBeLessThan(0.5);
+
+    const bareBadPan = inspectText(`OCR code ${SYNTH_INVALID_PAN}`);
+    const barePanFinding = bareBadPan.findings.find((f) => f.entityType === 'IN_PAN');
+    expect(barePanFinding?.validationStatus).toBe('invalid');
+    expect(barePanFinding?.confidenceTier).toBe('possible');
+  });
 });

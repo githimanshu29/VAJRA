@@ -220,9 +220,7 @@ function evaluateSplit(split: CorpusSplit, cases: readonly PiiCorpusCase[]): Spl
     const actionableExpected = entry.expectedFindings.filter(isActionableExpected);
     totalActionablePiiOpportunities += actionableExpected.length;
     const obsActionablePool = inspection.findings.filter(
-      (item) =>
-        item.validationStatus === 'valid' ||
-        (item.entityType === 'IN_BANK_ACCOUNT' && item.validationStatus === 'unknown'),
+      (item) => item.confidenceTier === 'confirmed' || item.confidenceTier === 'probable',
     );
     const mutableObs = [...obsActionablePool];
     for (const exp of actionableExpected) {

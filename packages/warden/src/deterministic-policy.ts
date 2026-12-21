@@ -18,11 +18,13 @@ function addUniqueRule(ruleIds: string[], ruleId: string): void {
   }
 }
 
+/**
+ * Actionable findings require protection (`confirmed` format/checksum-validated or
+ * `probable` strong-format / contextual evidence). Weak `possible` candidates are
+ * not redacted under initial policy and remain measured as potential misses.
+ */
 export function isActionablePiiFinding(finding: PiiFinding): boolean {
-  if (finding.validationStatus === 'valid') {
-    return true;
-  }
-  return finding.entityType === 'IN_BANK_ACCOUNT' && finding.validationStatus === 'unknown';
+  return finding.confidenceTier === 'confirmed' || finding.confidenceTier === 'probable';
 }
 
 /**
@@ -79,19 +81,29 @@ export function evaluateDeterministicPolicy(
     }
 
     for (const finding of inspection.findings) {
-      if (finding.entityType === 'IN_AADHAAR' && finding.validationStatus === 'valid') {
+      if (
+        finding.entityType === 'IN_AADHAAR' &&
+        finding.validationStatus === 'valid' &&
+        finding.confidenceTier === 'confirmed'
+      ) {
         applyRestriction('BLOCK', 'VAJRA-P2-BLOCK-AADHAAR-001', 'valid_aadhaar_blocked');
       } else if (
         finding.entityType === 'IN_BANK_ACCOUNT' &&
-        finding.validationStatus === 'unknown'
+        finding.confidenceTier === 'probable'
       ) {
         applyRestriction(
           'ALLOW_REDACTED',
           'VAJRA-P2-REDACT-BANK-001',
           'bank_account_requires_redaction',
         );
+      } else if (finding.confidenceTier === 'probable') {
+        applyRestriction(
+          'ALLOW_REDACTED',
+          'VAJRA-P2-REDACT-PROBABLE-001',
+          'probable_pii_requires_redaction',
+        );
       } else if (
-        finding.validationStatus === 'valid' &&
+        finding.confidenceTier === 'confirmed' &&
         (finding.sensitivity === 'high' || finding.sensitivity === 'restricted')
       ) {
         applyRestriction(

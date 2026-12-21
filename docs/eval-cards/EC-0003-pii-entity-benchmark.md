@@ -40,7 +40,7 @@ Full entity/slice tables and StrykerJS breakdown live in [phase2-pii-baseline.md
 
 ## Version Metadata
 
-- Detector version: `0.1.1` _(re-verified with `0.1.2` in Phase 3.1 Task 1: benign Unicode separated from evasion; `0.0000` metric delta on unchanged frozen `v1` hash)_
+- Detector version: `0.1.1` _(re-verified with `0.1.2` in Phase 3.1 Task 1 and `0.2.0` in Task 2: benign Unicode separated from evasion; `confirmed`/`probable`/`possible` tiers added — `0.0000` delta on unchanged frozen `v1` hash. Note: `confirmed` = format/checksum validation only, NOT identity verification)_
 - Policy / Warden version: `phase2-deterministic-v0.2.0`
 - External LLM calls/cost: `$0.00` (offline deterministic run)
 
