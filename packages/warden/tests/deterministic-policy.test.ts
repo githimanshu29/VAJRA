@@ -179,5 +179,32 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
       expect(panOut.findings).toHaveLength(1);
       expect(panOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
     }
+
+    // Output DLP parity with input: probable (bank account + cued typo) is masked;
+    // possible bare ambiguous candidate is allowed; genuine evasion + finding is blocked.
+    const bankOut = evaluateOutputPolicy(inspectText('Refund to khata no: 12345678901234'));
+    expect(bankOut.action).toBe('mask');
+    if (bankOut.action === 'mask') {
+      expect(bankOut.findings[0]?.confidenceTier).toBe('probable');
+      expect(bankOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
+    }
+
+    const badUidBody = '23456789012';
+    const badUid = `${badUidBody}${String((Number(computeVerhoeffCheckDigit(badUidBody)) + 1) % 10)}`;
+    const cuedTypoOut = evaluateOutputPolicy(inspectText(`My Aadhaar is ${badUid}`));
+    expect(cuedTypoOut.action).toBe('mask');
+    if (cuedTypoOut.action === 'mask') {
+      expect(cuedTypoOut.findings[0]?.confidenceTier).toBe('probable');
+      expect(cuedTypoOut.ruleIds).toEqual(['VAJRA-P2-OUT-MASK-PII-001']);
+    }
+
+    // Benign typographic Unicode on clean PAN still masks normally (not falsely blocked).
+    const benignOut = evaluateOutputPolicy(inspectText(`caf\u0065\u0301 \u2014 PAN ${SYNTH_PAN}`));
+    expect(benignOut.action).toBe('mask');
+
+    // Genuine obfuscation + PII finding in provider output fails closed (block).
+    const obfPan = Array.from(SYNTH_PAN).join('\u200B');
+    const obfOut = evaluateOutputPolicy(inspectText(`Echo ${obfPan}`));
+    expect(obfOut).toEqual({ action: 'block', ruleIds: ['VAJRA-P2-OUT-BLOCK-OBFUSCATED-001'] });
   });
 });

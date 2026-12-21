@@ -292,4 +292,69 @@ describe('Sentinel API (@vajra/api)', () => {
     expect(res.body.error.code).toBe('redaction_unavailable');
     expect(mockProvider.getCallCount()).toBe(0);
   });
+
+  it('enforces Output DLP parity for probable, possible, and obfuscated provider outputs', async () => {
+    const synthPan = 'ABCPZ1234K';
+    const synthBank = '12345678901234';
+    const badUid = '234567890120'; // Fails Verhoeff (valid check for 23456789012 is computed != 0)
+
+    // 1. Probable findings (bank account + context-cued typo Aadhaar) are masked.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: `Check khata no: ${synthBank} and My Aadhaar is ${badUid}.`,
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-output-redacted']).toBe('true');
+      const content = res.body.choices[0]?.message?.content ?? '';
+      expect(content).toContain('[REDACTED_IN_BANK_ACCOUNT]');
+      expect(content).toContain('[REDACTED_IN_AADHAAR]');
+      expect(content).not.toContain(synthBank);
+      expect(content).not.toContain(badUid);
+      expect(readLogs()).not.toContain(synthBank);
+      expect(readLogs()).not.toContain(badUid);
+    }
+
+    // 2. Possible bare ambiguous candidate (no context cue) is allowed unmodified in output.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: 'Invoice 202612219999 confirmed.',
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-output-redacted']).toBeUndefined();
+      expect(res.body.choices[0]?.message?.content).toBe('Invoice 202612219999 confirmed.');
+    }
+
+    // 3. Zero-width obfuscated PAN echoed by provider is blocked (503) without echoing PII.
+    {
+      const obfPan = Array.from(synthPan).join('\u200B');
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider({
+        responseText: `Echo ${obfPan}`,
+      });
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Clean prompt.'));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('output_policy_violation');
+      expect(res.body.error.ruleIds).toContain('VAJRA-P2-OUT-BLOCK-OBFUSCATED-001');
+      expect(JSON.stringify(res.body)).not.toContain(obfPan);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(readLogs()).not.toContain(obfPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+  });
 });

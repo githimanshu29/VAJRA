@@ -138,15 +138,25 @@ export type OutputPolicyDecision =
 
 /**
  * Deterministic outbound DLP policy applied to LLM provider response text.
- * - Valid IN_AADHAAR in provider output -> block (503 output_policy_violation).
- * - Other actionable valid PII / bank accounts -> mask before returning to client.
+ * Shares `isActionablePiiFinding` with inbound Warden enforcement for input/output parity:
+ * - Confirmed valid IN_AADHAAR -> block (503 output_policy_violation).
+ * - Genuine evasion/obfuscation alongside any finding -> block (503 output_policy_violation).
+ * - Other confirmed/probable PII (incl. bank accounts & context-cued typos) -> mask.
+ * - Weak `possible` ambiguous candidates -> allow.
  */
 export function evaluateOutputPolicy(inspection: PiiInspectionResult): OutputPolicyDecision {
   const hasValidAadhaar = inspection.findings.some(
-    (finding) => finding.entityType === 'IN_AADHAAR' && finding.validationStatus === 'valid',
+    (finding) =>
+      finding.entityType === 'IN_AADHAAR' &&
+      finding.validationStatus === 'valid' &&
+      finding.confidenceTier === 'confirmed',
   );
   if (hasValidAadhaar) {
     return { action: 'block', ruleIds: ['VAJRA-P2-OUT-BLOCK-AADHAAR-001'] };
+  }
+
+  if (inspection.obfuscationDetected && inspection.findings.length > 0) {
+    return { action: 'block', ruleIds: ['VAJRA-P2-OUT-BLOCK-OBFUSCATED-001'] };
   }
 
   const actionable = inspection.findings.filter(isActionablePiiFinding);
