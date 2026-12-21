@@ -5,7 +5,9 @@ import type { Logger } from 'pino';
 import type { ApiKeyLookupRepository, VerifiedKeyCache } from '@vajra/auth';
 import {
   computeRequestFingerprint,
+  deriveDataPrincipalRef,
   InvalidAuditCursorError,
+  MIN_PRINCIPAL_REF_SECRET_BYTES,
   type SentinelRepository,
 } from '@vajra/database';
 import { inspectChatMessages, inspectText } from '@vajra/pii-engine';
@@ -90,6 +92,12 @@ export interface CreateAppOptions {
   readonly redactionMode?: RedactionMode | undefined;
   readonly vault?: VaultService | undefined;
   /**
+   * Server-side secret (>=32 bytes) used to derive tenant-scoped HMAC-SHA256
+   * `data_principal_ref` pseudonyms. Requests supplying `metadata.dataPrincipalRef`
+   * fail closed with 503 if this secret is unconfigured.
+   */
+  readonly principalRefSecret?: Buffer | undefined;
+  /**
    * Optional override for redaction execution. Leave undefined for default Vault masking
    * (or tokenization when `redactionMode: 'tokenize'` and `vault` are provided).
    * Pass `null` in tests to verify fail-closed 503 when redaction is unavailable.
@@ -150,6 +158,12 @@ export function createApp(options: CreateAppOptions): Express {
   if (options.allowUnauthenticatedForTests === true && process.env['NODE_ENV'] === 'production') {
     throw new Error('allowUnauthenticatedForTests must never be enabled in production.');
   }
+  if (
+    options.principalRefSecret !== undefined &&
+    options.principalRefSecret.length < MIN_PRINCIPAL_REF_SECRET_BYTES
+  ) {
+    throw new Error('principalRefSecret must be at least 32 bytes.');
+  }
 
   const app = express();
   const logger = options.logger;
@@ -158,6 +172,8 @@ export function createApp(options: CreateAppOptions): Express {
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
   const repository = options.repository;
+  const principalRefSecret =
+    options.principalRefSecret !== undefined ? Buffer.from(options.principalRefSecret) : undefined;
   const authEnabled = options.auth !== undefined;
   const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
   const redactionMode = options.redactionMode ?? 'mask';
@@ -378,6 +394,28 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    let dataPrincipalRef: string | undefined;
+    const rawPrincipalRef = parsedRequest.data.metadata?.dataPrincipalRef;
+    if (rawPrincipalRef !== undefined) {
+      if (principalRefSecret === undefined) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'principal_ref_unavailable',
+            type: 'service_unavailable',
+            message: 'Principal pseudonymization key is not configured.',
+            requestId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+      dataPrincipalRef = deriveDataPrincipalRef(
+        auth?.tenantId ?? '00000000-0000-4000-8000-000000000000',
+        rawPrincipalRef,
+        principalRefSecret,
+      );
+    }
+
     let persistedRequestId: string | undefined;
     if (repository !== undefined && auth !== undefined) {
       try {
@@ -389,6 +427,7 @@ export function createApp(options: CreateAppOptions): Express {
           correlationId: requestId,
           idempotencyKey,
           requestHash,
+          dataPrincipalRef,
           model: parsedRequest.data.model,
           purpose: parsedRequest.data.metadata?.purpose,
         });

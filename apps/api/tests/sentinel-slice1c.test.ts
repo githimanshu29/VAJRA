@@ -358,4 +358,77 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
       .send(buildAllowedChatRequest());
     expect(thirdRes.status).toBe(200);
   });
+
+  it('derives keyed pseudonymous dataPrincipalRef, fails closed without secret, and never forwards raw value', async () => {
+    const rawPrincipal = 'raw-customer-email@example.test';
+    const mockProvider = createRecordingMockProvider();
+    const beginChatRequest = vi.fn((_input: { readonly dataPrincipalRef?: string | undefined }) =>
+      Promise.resolve({ created: true as const, requestId: crypto.randomUUID() }),
+    );
+    const repo: SentinelRepository = {
+      beginChatRequest,
+      recordDecision: vi.fn(() => Promise.resolve()),
+      finalizeRequestOutcome: vi.fn(() => Promise.resolve()),
+      reapStuckRequests: vi.fn(() => Promise.resolve({ reapedCount: 0, reapedRequestIds: [] })),
+      getRequestById: vi.fn(() => Promise.resolve(null)),
+      getDecisionById: vi.fn(() => Promise.resolve(null)),
+      listAuditEvents: vi.fn(() => Promise.resolve({ items: [], nextCursor: null, limit: 25 })),
+    };
+
+    // Short secret (<32 bytes) rejected fail-closed at startup.
+    expect(() =>
+      createApp({
+        logger,
+        provider: mockProvider,
+        auth: { repository: makeAuthRepo() },
+        repository: repo,
+        principalRefSecret: Buffer.from('too-short'),
+      }),
+    ).toThrow(/32 bytes/);
+
+    // Missing secret fails closed with 503 when caller supplies dataPrincipalRef.
+    const unconfiguredApp = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+    });
+    const unconfiguredRes = await request(unconfiguredApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { dataPrincipalRef: rawPrincipal },
+      });
+    expect(unconfiguredRes.status).toBe(503);
+    expect(unconfiguredRes.body.error.code).toBe('principal_ref_unavailable');
+    expect(beginChatRequest).not.toHaveBeenCalled();
+    expect(mockProvider.getCallCount()).toBe(0);
+
+    // Configured secret derives dp_v1_<64hex> pseudonym and strips raw metadata before egress.
+    const secret = crypto.randomBytes(32);
+    const configuredApp = createApp({
+      logger,
+      provider: mockProvider,
+      auth: { repository: makeAuthRepo() },
+      repository: repo,
+      principalRefSecret: secret,
+    });
+    const okRes = await request(configuredApp)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyFull.plaintextKey}`)
+      .send({
+        model: 'synthetic-eval-model-v1',
+        messages: [{ role: 'user', content: 'Hello cleanly' }],
+        metadata: { dataPrincipalRef: rawPrincipal },
+      });
+    expect(okRes.status).toBe(200);
+    expect(beginChatRequest).toHaveBeenCalledTimes(1);
+    const persistedRef = beginChatRequest.mock.calls[0]?.[0]?.dataPrincipalRef;
+    expect(persistedRef).toMatch(/^dp_v1_[a-f0-9]{64}$/);
+    expect(persistedRef).not.toContain(rawPrincipal);
+    expect(JSON.stringify(mockProvider.getCalls()[0]?.payload)).not.toContain(rawPrincipal);
+    expect(JSON.stringify(mockProvider.getCalls()[0]?.payload)).not.toContain('dataPrincipalRef');
+  });
 });

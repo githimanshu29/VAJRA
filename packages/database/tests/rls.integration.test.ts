@@ -454,7 +454,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(8);
+    expect(secondRun.skipped).toHaveLength(9);
 
     await expect(
       bootstrapDatabase({
@@ -565,6 +565,24 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     await expect(
       withTenantTransaction(appPool, TENANT_A, ({ client }) =>
         client.query('DELETE FROM public.policy_embeddings WHERE chunk_id = $1;', [chunkA]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migration 008: data_principal_ref rejects non-pseudonym values (23514) and stays immutable under app_runtime (42501).
+    await expect(
+      adminPool.query(
+        `INSERT INTO public.processing_requests (tenant_id, application_id, api_key_id, correlation_id, status, model, data_principal_ref)
+         VALUES ($1, $2, $3, 'raw-principal', 'received', 'synthetic-model-v1', 'alice@example.test');`,
+        [TENANT_A, APP_A, KEY_A],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `UPDATE public.processing_requests SET data_principal_ref = $1 WHERE id = $2;`,
+          [`dp_v1_${'a'.repeat(64)}`, REQ_A],
+        ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });

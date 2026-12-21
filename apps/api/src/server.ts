@@ -31,6 +31,9 @@ const app = createApp({
   rateLimitTenantMaxRequests: env.RATE_LIMIT_TENANT_MAX_REQUESTS,
   rateLimitApiKeyMaxRequests: env.RATE_LIMIT_API_KEY_MAX_REQUESTS,
   maxConcurrentRequests: env.MAX_CONCURRENT_REQUESTS,
+  ...(env.PRINCIPAL_REF_SECRET !== undefined
+    ? { principalRefSecret: Buffer.from(env.PRINCIPAL_REF_SECRET, 'utf8') }
+    : {}),
   ...(pool !== undefined
     ? {
         auth: {

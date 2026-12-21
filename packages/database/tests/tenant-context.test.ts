@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import * as fc from 'fast-check';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  deriveDataPrincipalRef,
   MissingTenantContextError,
   withClearedTenantTransaction,
   withTenantTransaction,
@@ -105,5 +107,20 @@ describe('@vajra/database tenant context helpers', () => {
         expect(fake.queries[3]?.text).toBe('COMMIT');
       }),
     );
+  });
+
+  it('derives deterministic tenant-scoped keyed pseudonyms and rejects short secrets', () => {
+    const secret = crypto.randomBytes(32);
+    const tenantA = '11111111-1111-4111-8111-111111111111';
+    const tenantB = '22222222-2222-4222-8222-222222222222';
+    const refA1 = deriveDataPrincipalRef(tenantA, 'cust_001', secret);
+    const refA2 = deriveDataPrincipalRef(tenantA, 'cust_001', secret);
+    const refB = deriveDataPrincipalRef(tenantB, 'cust_001', secret);
+
+    expect(refA1).toMatch(/^dp_v1_[a-f0-9]{64}$/);
+    expect(refA1).toBe(refA2);
+    expect(refA1).not.toBe(refB);
+    expect(refA1).not.toContain('cust_001');
+    expect(() => deriveDataPrincipalRef(tenantA, 'cust_001', Buffer.alloc(16))).toThrow(/32 bytes/);
   });
 });

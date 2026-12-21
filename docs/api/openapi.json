@@ -161,6 +161,11 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
+              },
+              "dataPrincipalRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
               }
             },
             "additionalProperties": false
@@ -279,6 +284,17 @@
                   }
                 ]
               },
+              "dataPrincipalRef": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^dp_v1_[a-f0-9]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -350,6 +366,7 @@
               "id",
               "correlationId",
               "idempotencyKey",
+              "dataPrincipalRef",
               "status",
               "route",
               "model",
@@ -410,6 +427,17 @@
               {
                 "type": "string",
                 "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataPrincipalRef": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^dp_v1_[a-f0-9]{64}$"
               },
               {
                 "type": "null"
@@ -480,6 +508,7 @@
           "id",
           "correlationId",
           "idempotencyKey",
+          "dataPrincipalRef",
           "status",
           "route",
           "model",

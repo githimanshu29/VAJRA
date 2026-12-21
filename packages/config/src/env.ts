@@ -60,6 +60,8 @@ export const envSchema = z.object({
   // Opt-in short-TTL verified API key cache (0 = disabled for instant revocation).
   AUTH_CACHE_TTL_MS: z.coerce.number().int().min(0).max(300_000).default(0),
   AUTH_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(100_000).default(10_000),
+  // Optional >=32-byte secret for keying tenant-scoped HMAC-SHA256 data_principal_ref pseudonyms.
+  PRINCIPAL_REF_SECRET: z.string().min(32).optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

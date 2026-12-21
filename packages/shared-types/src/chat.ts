@@ -19,6 +19,9 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
 export const requestMetadataSchema = z.strictObject({
   purpose: z.string().min(1).max(128).optional(),
   policyTag: z.string().min(1).max(128).optional(),
+  // Optional caller subject identifier — immediately transformed into a tenant-scoped
+  // HMAC-SHA256 pseudonym (dp_v1_<64hex>) before persistence and stripped before egress.
+  dataPrincipalRef: z.string().min(1).max(128).optional(),
 });
 
 export type RequestMetadata = z.infer<typeof requestMetadataSchema>;

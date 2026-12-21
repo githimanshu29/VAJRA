@@ -20,10 +20,16 @@ export type ProcessingRequestStatus = z.infer<typeof processingRequestStatusSche
 export const actorTypeSchema = z.enum(['api_key', 'member', 'system', 'worker']);
 export type ActorType = z.infer<typeof actorTypeSchema>;
 
+export const dataPrincipalRefSchema = z.string().regex(/^dp_v1_[a-f0-9]{64}$/, {
+  error: 'data_principal_ref must be a keyed dp_v1_ SHA-256 pseudonym',
+});
+export type DataPrincipalRef = z.infer<typeof dataPrincipalRefSchema>;
+
 export const processingRequestRecordSchema = z.strictObject({
   id: z.uuid(),
   correlationId: z.string().min(1),
   idempotencyKey: z.string().min(1).nullable(),
+  dataPrincipalRef: dataPrincipalRefSchema.nullable(),
   status: processingRequestStatusSchema,
   route: decisionRouteSchema.nullable(),
   model: z.string().min(1),
