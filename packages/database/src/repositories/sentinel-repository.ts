@@ -70,13 +70,21 @@ export type BeginChatRequestResult =
       readonly existingRequestId: string | null;
     };
 
+export const REQUEST_FINGERPRINT_VERSION = 'sha256-canon-v1' as const;
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function canonicalizeJson(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(canonicalizeJson);
   }
   if (typeof value === 'object' && value !== null) {
+    // Locale-independent UTF-16 code-unit sorting so ADR-0006 signed payload digests
+    // stay identical across OS locales and Node versions.
     const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-      a.localeCompare(b),
+      compareCodeUnits(a, b),
     );
     const sorted: Record<string, unknown> = {};
     for (const [key, item] of entries) {
@@ -90,8 +98,8 @@ function canonicalizeJson(value: unknown): unknown {
 }
 
 /**
- * Computes a deterministic SHA-256 fingerprint of a request payload without
- * persisting raw prompts or personal information.
+ * Computes a deterministic, locale-independent SHA-256 fingerprint (`sha256-canon-v1`)
+ * of a request payload without persisting raw prompts or personal information.
  */
 export function computeRequestFingerprint(payload: unknown): string {
   const canonical = JSON.stringify(canonicalizeJson(payload));

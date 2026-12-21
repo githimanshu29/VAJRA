@@ -480,7 +480,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(13);
+    expect(secondRun.skipped).toHaveLength(14);
 
     await expect(
       bootstrapDatabase({
@@ -635,6 +635,16 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     });
     await expect(
       appPool.query('SELECT count(*) FROM langgraph_checkpoint.checkpoints;'),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migration 013: approval_grants enforces digest CHECK (23514) and column immutability (42501).
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `UPDATE public.approval_grants SET payload_digest = 'tampered' WHERE tenant_id = $1;`,
+          [TENANT_A],
+        ),
+      ),
     ).rejects.toMatchObject({ code: '42501' });
   });
 });
