@@ -15,6 +15,7 @@
       "@vajra/vault": ["./packages/vault/src/index.ts"],
       "@vajra/warden": ["./packages/warden/src/index.ts"],
       "@vajra/lexicon": ["./packages/lexicon/src/index.ts"],
+      "@vajra/cortex": ["./packages/cortex/src/index.ts"],
       "@vajra/testkit": ["./packages/testkit/src/index.ts"],
       "@vajra/api": ["./apps/api/src/index.ts"],
       "@vajra/shieldbench": ["./packages/shieldbench/src/index.ts"]
