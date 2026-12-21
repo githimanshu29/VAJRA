@@ -18,10 +18,15 @@ export default defineConfig({
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
+      '@vajra/redforge': path.resolve(rootDir, 'packages/redforge/src/index.ts'),
     },
   },
   test: {
     environment: 'node',
+    env: {
+      VAJRA_ENV: 'test',
+      NODE_ENV: 'test',
+    },
     clearMocks: true,
     include: ['apps/*/tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],

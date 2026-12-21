@@ -16,6 +16,7 @@ import { createLogger } from '@vajra/config';
 import {
   bootstrapDatabase,
   createPostgresApprovalRepository,
+  createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
   readPhase1SqlFile,
 } from '@vajra/database';
@@ -80,6 +81,12 @@ describe('ADR-0006 approvals end-to-end PostgreSQL integration (Testcontainers)'
         ($2, $4, 'App B', 'app-b', ARRAY['kyc_support']);`,
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
+    await adminPool.query(
+      `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, allowed_fallback_providers, policy_version, enabled) VALUES
+        ($1, $3, ARRAY['recording-mock-provider'], '{}'::text[], 'int-v1', true),
+        ($2, $4, ARRAY['recording-mock-provider'], '{}'::text[], 'int-v1', true);`,
+      [TENANT_A, TENANT_B, APP_A, APP_B],
+    );
 
     const [hChat, hApprover, hB] = await Promise.all([
       hashApiKeySecret(keyChat.keySecret),
@@ -125,6 +132,7 @@ describe('ADR-0006 approvals end-to-end PostgreSQL integration (Testcontainers)'
     app = createApp({
       logger: createLogger({ level: 'silent', service: 'approvals-integration' }),
       provider: mockProvider,
+      providerPolicies: createPostgresProviderPolicyRepository(appPool),
       auth: { repository: createPostgresApiKeyLookupRepository(appPool) },
       repository: createPostgresSentinelRepository(appPool),
       approvals: {

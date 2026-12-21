@@ -54,6 +54,9 @@ jobs:
       - name: Run ShieldBench PII benchmark (EC-0003)
         run: npm run eval:pii
 
+      - name: Run RedForge isolated adversarial smoke (EC-0009)
+        run: npm run redforge:smoke
+
       - name: Audit dependencies
         run: npm audit --audit-level=high
 

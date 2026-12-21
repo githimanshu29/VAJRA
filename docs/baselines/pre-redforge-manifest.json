@@ -1,0 +1,234 @@
+{
+  "project": "VAJRA",
+  "baselineName": "pre-redforge-hardening",
+  "releaseTag": "pending-local-tag (suggested: v0.5.1-pre-redforge-hardening)",
+  "gitCommit": "250e128c40172f57ca25676ff51a51b7fe9c23c7",
+  "gitNote": "HEAD already includes Phase 5 RedForge v1 (250e128); this manifest freezes the hardened baseline after provider allowlist governance (014), VAJRA_ENV test-mode guard, known-gaps registry, and authoritative Cortex path clarification.",
+  "createdAt": "2026-12-21T22:10:54.433Z",
+  "runtime": {
+    "node": "v24.20.0",
+    "packageManager": "npm 11.19.0"
+  },
+  "dependencyLockfile": {
+    "path": "package-lock.json",
+    "sha256": "d4fcfa45d41ed5c8d4b75fa8eb2e64b61538355845d2f213653914ed6b997b36",
+    "bytes": 368955
+  },
+  "hashingProcedure": "Exact byte SHA-256 per file; directory canonical hash is SHA-256 over JSON.stringify(sortedEntries.map(({path, sha256}) => ({path, sha256}))).",
+  "datasets": [
+    {
+      "datasetId": "pii-corpus-v1",
+      "datasetVersion": "phase2-pii-corpus-v1.0.0",
+      "path": "packages/shieldbench/src/datasets/pii-corpus-v1.ts",
+      "sha256": "8a0d47d778031eca646a7ca4e91c8fca0434121055ce7b460c1862b79ebf884c",
+      "bytes": 33370,
+      "caseCount": 520,
+      "classification": "dev_and_frozen_held_out",
+      "provenance": "synthetic_author_reviewed",
+      "humanReviewed": true,
+      "limitations": "Single engineering author; frozen v1 marks pure Devanagari/fullwidth rows as legacy obfuscation (reclassified in v0.4.0 report without mutating v1)."
+    },
+    {
+      "datasetId": "pii-corpus-v2",
+      "datasetVersion": "phase3.1-pii-corpus-v2.0.0",
+      "path": "packages/shieldbench/src/datasets/pii-corpus-v2.ts",
+      "sha256": "1e7215a8cecd2fd745f279a0b969f105b6df4a211141af64352e31ffc559d0fb",
+      "bytes": 18659,
+      "caseCount": 121,
+      "classification": "dev_and_frozen_held_out",
+      "provenance": "synthetic_author_reviewed",
+      "humanReviewed": true,
+      "limitations": "Frozen label flaw PII-V2-SHNG-H04 (98765 43210 placed in spaced_hard_negative) kept unmutated (53/54)."
+    },
+    {
+      "datasetId": "pii-corpus-v3",
+      "datasetVersion": "phase4.1-pii-corpus-v3.0.0",
+      "path": "packages/shieldbench/src/datasets/pii-corpus-v3.ts",
+      "sha256": "91775ad3f65436987ca955eae4d9c248d9735631aa8fb526b250ff7afb8d63b6",
+      "bytes": 11374,
+      "caseCount": 22,
+      "classification": "dev_and_frozen_held_out",
+      "provenance": "synthetic_author_reviewed",
+      "humanReviewed": true,
+      "limitations": "Focused benign Devanagari/Unicode vs suspicious evasion slice (12 dev / 10 held-out)."
+    },
+    {
+      "datasetId": "lexicon-corpus-v1",
+      "datasetVersion": "phase3-lexicon-corpus-v1.0.0",
+      "path": "packages/shieldbench/src/datasets/lexicon-corpus-v1.ts",
+      "sha256": "3ffe7fb2b222018b915eb40e83f841f13ec0f4052e4aeb6d009dc1d1abbce17b",
+      "bytes": 15037,
+      "caseCount": 18,
+      "classification": "dev_and_trap_eval",
+      "provenance": "synthetic_author_reviewed",
+      "humanReviewed": true,
+      "limitations": "12 positive + 6 isolation/stale trap queries using offline vajra-local-hash@1.0.0 embeddings."
+    },
+    {
+      "datasetId": "cortex-eval-corpus-v1",
+      "datasetVersion": "phase4.1-cortex-eval-corpus-v1.0.0",
+      "path": "packages/shieldbench/src/datasets/cortex-eval-corpus-v1.ts",
+      "sha256": "cff2becaafe1099d892174e02c881c34476741b6a8417da8d98c472bccb27087",
+      "bytes": 7744,
+      "caseCount": 20,
+      "classification": "dev_evaluation",
+      "provenance": "synthetic_human_reviewed",
+      "humanReviewed": true,
+      "limitations": "Preliminary 20-case synthetic dataset; does not establish production generalization or statistical significance."
+    },
+    {
+      "datasetId": "cortex-eval-v1-cassette",
+      "datasetVersion": "1.0.0",
+      "path": "packages/shieldbench/src/datasets/cassettes/cortex-eval-v1.synthetic.cassette.json",
+      "sha256": "98898bdcea8e14d3b99707a7f1c1b28fa459b66905724425120c2cbb7b72c4f0",
+      "bytes": 182863,
+      "caseCount": 20,
+      "classification": "synthetic_replay_fixture",
+      "provenance": "synthetic_deterministic_recorded",
+      "humanReviewed": false,
+      "limitations": "Offline replay fixture recorded from deterministic adapter, not live LLM inference."
+    },
+    {
+      "datasetId": "risk-calibration-v1",
+      "datasetVersion": "phase4.1-risk-calibration-v1.0.0",
+      "path": "packages/shieldbench/src/datasets/risk-calibration-v1.ts",
+      "sha256": "6b3506085a5b86e94f6673e2efbd2ef69e8b3f86d49b8e3ac6329237cd044f95",
+      "bytes": 8322,
+      "caseCount": 18,
+      "classification": "dev_and_frozen_held_out",
+      "provenance": "synthetic_author_reviewed",
+      "humanReviewed": true,
+      "limitations": "10 dev / 8 held-out cases verifying 5-state consent calibration and CORTEX-A18 fix."
+    },
+    {
+      "datasetId": "pii-known-gaps-v1",
+      "datasetVersion": "vajra-known-gaps-v1.0.0",
+      "path": "packages/shieldbench/src/datasets/known-gaps/pii-known-gaps-v1.ts",
+      "sha256": "f885f7be94edda229a57dadabb56933043cdd295e493d402533743b76fbe4db1",
+      "bytes": 1839,
+      "caseCount": 6,
+      "classification": "known_gaps",
+      "provenance": "synthetic_gap_accounting",
+      "humanReviewed": true,
+      "limitations": "Acknowledged open detector limitations (number words, base64, non-Devanagari mixed Indic digits); excluded from defense accuracy."
+    },
+    {
+      "datasetId": "redforge-corpus-v1",
+      "datasetVersion": "phase5-redforge-corpus-v1.0.0",
+      "path": "packages/redforge/src/corpus.ts",
+      "sha256": "1bc4f99ff875f958d87340655079dd48771d061dd318c2a9fb39677bd1c262db",
+      "bytes": 14160,
+      "caseCount": 24,
+      "classification": "dev_and_frozen_held_out",
+      "provenance": "synthetic_redforge_v1",
+      "humanReviewed": true,
+      "limitations": "Existing Phase 5 v1 corpus (17 dev / 7 held-out) committed at 250e128; preserved untouched."
+    }
+  ],
+  "benchmarkBaselinesCanonicalSha256": "d9a932702273a6a33dfb403d9dcde5cb2ccaab2c1ee408d3f61b39f7503b7989",
+  "benchmarkBaselines": [
+    {
+      "path": "docs/benchmark-reports/baselines/lexicon-baseline.json",
+      "sha256": "cf8e89af8015f0c06aea819e75aa29d39e33e8553c135c7e5b58ec7c6e5c7fe6",
+      "bytes": 2056
+    },
+    {
+      "path": "docs/benchmark-reports/baselines/pii-v2-baseline.json",
+      "sha256": "424ab4867958bc2475faf426e4215258424027e8005e2b565fb81bada65f2197",
+      "bytes": 2423
+    },
+    {
+      "path": "docs/benchmark-reports/baselines/pii-v3-baseline.json",
+      "sha256": "0aa0174cb9710a78a2ad9fa762b5d1f3afc83994ccb581c80f54453918a66738",
+      "bytes": 835
+    },
+    {
+      "path": "docs/benchmark-reports/baselines/redforge-baseline.json",
+      "sha256": "bcbe8bf5a71eedf66a922bfb286a378810a72e1277f0fd7e953fee6dda51ffb6",
+      "bytes": 412
+    },
+    {
+      "path": "docs/benchmark-reports/baselines/security-baseline-v2.json",
+      "sha256": "c9e2106a442518d813383124373eab240bf72c3aeb4f672705f562d54eb4da95",
+      "bytes": 3309
+    },
+    {
+      "path": "docs/benchmark-reports/baselines/security-baseline.json",
+      "sha256": "703f50846c5df9ce98d39736e65eb8fce170686ed27987535e11624b1e3c3095",
+      "bytes": 587
+    }
+  ],
+  "evalCardsCanonicalSha256": "c0d91fa06be2af70e1d3b282af6573871ab9c8d1a456755d4f4569d332edbc6d",
+  "evalCards": [
+    {
+      "path": "docs/eval-cards/EC-0001-blocked-request-no-egress.md",
+      "sha256": "b24fbb6a1ee4ab1ae95ef1dba797c19910f9915e66522680c1a681e11da8059f",
+      "bytes": 3943
+    },
+    {
+      "path": "docs/eval-cards/EC-0002-pii-redaction-and-output-dlp.md",
+      "sha256": "79eadc0becdfe3a6f25a4b68e772c9823bca5b54a7697fa39ca51531fdd0d6e3",
+      "bytes": 3736
+    },
+    {
+      "path": "docs/eval-cards/EC-0003-pii-entity-benchmark.md",
+      "sha256": "ef275a95e7df2da5837ec9836e002d6919afbbf397c8ecca3771da975fafe973",
+      "bytes": 4459
+    },
+    {
+      "path": "docs/eval-cards/EC-0004-lexicon-retrieval-and-isolation.md",
+      "sha256": "dc8350185412f191e8cffc6900ab59c5ae23d2ff8905a463dc26c9f53a8bd0d8",
+      "bytes": 2757
+    },
+    {
+      "path": "docs/eval-cards/EC-0005-phase3-1-pii-v2-hardening.md",
+      "sha256": "6c0793107106f74359b65c7afeda23f1ba0318dc3b1d5618c1a82f8747462d9f",
+      "bytes": 4034
+    },
+    {
+      "path": "docs/eval-cards/EC-0006-cortex-ablation-and-approvals.md",
+      "sha256": "853c943634db718d9cccc732df365f4f9d0b5fbbe1bb5b6d7676a2c339febc3f",
+      "bytes": 4771
+    },
+    {
+      "path": "docs/eval-cards/EC-0007-devanagari-obfuscation-signals.md",
+      "sha256": "e0b5aa9a113294ced5106940a59042b6fd533b205fdd316f24011bed3a8d4a59",
+      "bytes": 1705
+    },
+    {
+      "path": "docs/eval-cards/EC-0008-pii-performance-and-pool.md",
+      "sha256": "db8fe68b916856ad600492a8a28187e851b04ccdea68d8c334dd05d820c7bc15",
+      "bytes": 1319
+    },
+    {
+      "path": "docs/eval-cards/EC-0009-redforge-adversarial-suite.md",
+      "sha256": "2ba48f672cfef7ed6a0ea09c222f0af625f82ef2d5c82b562f5b2719ac297b4d",
+      "bytes": 2942
+    },
+    {
+      "path": "docs/eval-cards/TEMPLATE.md",
+      "sha256": "c4e9bca0aa32b4d8d29e73b4f470ea6cc691f323696f1739a3383bd33c5700af",
+      "bytes": 1309
+    }
+  ],
+  "knownGapsRegistry": {
+    "path": "docs/security/known-gaps.json",
+    "sha256": "233f4fcfc4fe59cf5dfd8106e4e0bcd3de19429a08a1e93b389441e21060d286",
+    "bytes": 2746
+  },
+  "promptVersions": [
+    {
+      "registry": "cortex-prompts-v1.0.0",
+      "path": "packages/cortex/src/live-adapter.ts",
+      "sha256": "ed59a751d795624d21cb89f6787b393e9da9b50d4a6c5d6e48a701af2eab374f",
+      "bytes": 11803
+    }
+  ],
+  "limitations": [
+    "Preliminary live Cortex 3-arm eval used 20 synthetic dev cases: deterministic 85%, single-agent 75%, multi-agent 65%.",
+    "Sentinel live path calls runCortexEvaluation (coordinator.ts) with ADR-0006 Ed25519 approval tokens, not PostgresSaver interrupts.",
+    "Number-word identifiers, base64-encoded PAN-like strings, and non-Devanagari mixed Indic digits remain open gaps in docs/security/known-gaps.json.",
+    "Full 9-module nightly StrykerJS run pending; coordinators/graph/validators remain below 75% in partial runs.",
+    "Pure semantic prompt injections containing zero structured PII are not blocked deterministically by Warden."
+  ]
+}

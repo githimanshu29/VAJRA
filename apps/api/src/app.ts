@@ -9,7 +9,9 @@ import type {
   VerifiedKeyCache,
 } from '@vajra/auth';
 import { generateApprovalNonce, hashApprovalNonce } from '@vajra/auth';
+import { assertTestBypassAllowed } from '@vajra/config';
 import {
+  createAuthorizedCortexAdapter,
   createCortexToolGateway,
   runCortexEvaluation,
   sanitizeCortexState,
@@ -23,6 +25,7 @@ import {
   InvalidAuditCursorError,
   MIN_PRINCIPAL_REF_SECRET_BYTES,
   type ApprovalRepository,
+  type ProviderPolicyRepository,
   type SentinelRepository,
 } from '@vajra/database';
 import {
@@ -43,6 +46,8 @@ import {
   idempotencyKeySchema,
   LLM_PROVIDER_IDS,
   policyDecisionSchema,
+  ProviderAuthorizationError,
+  resolveAuthorizedProviderOrder,
   uuidParamSchema,
   type ApiErrorResponse,
   type ApprovalDecisionResponse,
@@ -56,6 +61,8 @@ import {
   type LlmProvider,
   type PendingApprovalResponse,
   type PiiFinding,
+  type ProviderExecutionAuditMeta,
+  type ProviderPolicy,
   type ProvidersListResponse,
 } from '@vajra/shared-types';
 import {
@@ -114,6 +121,8 @@ export interface SentinelApprovalOptions {
 
 export interface SentinelCortexOptions {
   readonly adapter: CortexModelAdapter;
+  /** Provider ID identifier checked against tenant/app provider policy (if external). */
+  readonly providerId?: string | undefined;
   readonly tracer?: CortexTracer | undefined;
   readonly budget?: Partial<CortexBudget> | undefined;
   readonly toolHandlers?: CortexToolHandlers | undefined;
@@ -122,6 +131,13 @@ export interface SentinelCortexOptions {
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
+  /**
+   * Authoritative tenant/application provider authorization policy repository.
+   * Required (fail-closed 403) for authenticated requests and for any external
+   * provider invocation. Only in-memory mock/unconfigured providers may execute
+   * without a repository when `allowUnauthenticatedForTests: true`.
+   */
+  readonly providerPolicies?: ProviderPolicyRepository | undefined;
   readonly policyEngine?: PolicyEngine | undefined;
   readonly bodyLimit?: string | undefined;
   readonly trustProxy?: boolean | number | undefined;
@@ -153,9 +169,20 @@ export interface CreateAppOptions {
   readonly redactionTransformer?: ChatRedactionTransformer | null | undefined;
   /**
    * Explicit test-only escape hatch for Phase 0 seam tests (e.g. EC-0001).
-   * Forbidden when NODE_ENV === 'production'. Read routes still require auth.
+   * Permitted ONLY when BOTH `VAJRA_ENV === 'test'` and `NODE_ENV === 'test'`.
+   * Read routes still require auth.
    */
   readonly allowUnauthenticatedForTests?: boolean | undefined;
+  /** Optional explicit environment overrides for startup-guard tests. */
+  readonly vajraEnv?: string | undefined;
+  readonly nodeEnv?: string | undefined;
+}
+
+const TEST_SEAM_TENANT_ID = '00000000-0000-4000-8000-000000000000';
+const TEST_SEAM_APPLICATION_ID = '00000000-0000-4000-8000-000000000001';
+
+function isNonExternalTestProvider(providerId: string): boolean {
+  return providerId === 'unconfigured' || providerId.startsWith('recording-mock');
 }
 
 /**
@@ -203,8 +230,11 @@ function isPayloadTooLargeError(err: unknown): boolean {
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  if (options.allowUnauthenticatedForTests === true && process.env['NODE_ENV'] === 'production') {
-    throw new Error('allowUnauthenticatedForTests must never be enabled in production.');
+  if (options.allowUnauthenticatedForTests === true) {
+    assertTestBypassAllowed(
+      'vajraEnv' in options ? options.vajraEnv : process.env['VAJRA_ENV'],
+      'nodeEnv' in options ? options.nodeEnv : process.env['NODE_ENV'],
+    );
   }
   if (
     options.principalRefSecret !== undefined &&
@@ -216,6 +246,7 @@ export function createApp(options: CreateAppOptions): Express {
   const app = express();
   const logger = options.logger;
   const provider = options.provider ?? createUnconfiguredProvider();
+  const providerPolicies = options.providerPolicies;
   const policyEngine = options.policyEngine ?? phase2PolicyEngine;
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
@@ -408,8 +439,74 @@ export function createApp(options: CreateAppOptions): Express {
         next();
       };
 
-  app.get('/v1/providers', chatScopeMiddleware, (_req: Request, res: Response) => {
-    const payload: ProvidersListResponse =
+  const resolveEffectiveProviderPolicy = async (
+    tenantId: string,
+    applicationId: string,
+    isAuthenticated: boolean,
+  ): Promise<ProviderPolicy | null> => {
+    if (providerPolicies !== undefined) {
+      return providerPolicies.getProviderPolicy(tenantId, applicationId);
+    }
+    if (
+      !isAuthenticated &&
+      allowUnauthenticatedForTests &&
+      isNonExternalTestProvider(provider.providerId)
+    ) {
+      return {
+        tenantId,
+        applicationId,
+        allowedProviders: [provider.providerId],
+        allowedFallbackProviders: [],
+        policyVersion: 'test-seam-local-only-v1',
+        enabled: true,
+      };
+    }
+    return null;
+  };
+
+  app.get('/v1/providers', chatScopeMiddleware, async (_req: Request, res: Response) => {
+    const requestId = getRequestId(res);
+    const auth = getAuthContext(res);
+    const tenantId = auth?.tenantId ?? TEST_SEAM_TENANT_ID;
+    const applicationId = auth?.applicationId ?? TEST_SEAM_APPLICATION_ID;
+
+    let policy: ProviderPolicy | null;
+    try {
+      policy = await resolveEffectiveProviderPolicy(tenantId, applicationId, auth !== undefined);
+    } catch (err) {
+      logger.error(
+        { requestId, tenantId, errorName: err instanceof Error ? err.name : 'UnknownError' },
+        'provider_policy_lookup_failed_closed',
+      );
+      res.status(503).json({
+        error: {
+          code: 'provider_policy_unavailable',
+          type: 'service_unavailable',
+          message: 'Provider policy service is unavailable.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    if (policy === null || !policy.enabled || policy.allowedProviders.length === 0) {
+      res.status(403).json({
+        error: {
+          code:
+            policy === null
+              ? 'provider_policy_missing'
+              : !policy.enabled
+                ? 'provider_policy_disabled'
+                : 'provider_not_allowed',
+          type: 'authorization_error',
+          message: 'No active provider policy permits provider access for this application.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    const baseList: ProvidersListResponse =
       provider.listProviders !== undefined
         ? provider.listProviders()
         : {
@@ -422,7 +519,19 @@ export function createApp(options: CreateAppOptions): Express {
               cooldownUntil: null,
             })),
           };
-    res.status(200).json(payload);
+    const permittedIds = new Set([...policy.allowedProviders, ...policy.allowedFallbackProviders]);
+    const filteredProviders = baseList.providers.filter((item) => permittedIds.has(item.id));
+    const safeDefault =
+      baseList.defaultProvider === 'auto' ||
+      policy.allowedProviders.includes(baseList.defaultProvider)
+        ? baseList.defaultProvider
+        : (policy.allowedProviders[0] ?? 'auto');
+
+    res.status(200).json({
+      defaultProvider: safeDefault,
+      policyVersion: policy.policyVersion,
+      providers: filteredProviders,
+    } satisfies ProvidersListResponse);
   });
 
   app.post('/v1/chat/completions', chatScopeMiddleware, async (req: Request, res: Response) => {
@@ -488,6 +597,74 @@ export function createApp(options: CreateAppOptions): Express {
         },
       };
       res.status(403).json(errorBody);
+      return;
+    }
+
+    // Authoritative tenant/application provider governance (default-deny).
+    // Caller metadata (`preferredProvider`, `allowProviderFallback`) may only narrow
+    // selection within the registered policy; custom headers and model names never grant access.
+    const policyTenantId = auth?.tenantId ?? TEST_SEAM_TENANT_ID;
+    const policyAppId = auth?.applicationId ?? TEST_SEAM_APPLICATION_ID;
+    let effectiveProviderPolicy: ProviderPolicy | null;
+    try {
+      effectiveProviderPolicy = await resolveEffectiveProviderPolicy(
+        policyTenantId,
+        policyAppId,
+        auth !== undefined,
+      );
+    } catch (err) {
+      logger.error(
+        {
+          requestId,
+          tenantId: policyTenantId,
+          applicationId: policyAppId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'provider_policy_lookup_failed_closed',
+      );
+      res.status(503).json({
+        error: {
+          code: 'provider_policy_unavailable',
+          type: 'service_unavailable',
+          message: 'Provider policy service is unavailable; request blocked fail-closed.',
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    const configuredIds =
+      provider.configuredProviderIds !== undefined
+        ? provider.configuredProviderIds()
+        : provider.providerId === 'unconfigured'
+          ? undefined
+          : [provider.providerId];
+    const providerAuthz = resolveAuthorizedProviderOrder({
+      policy: effectiveProviderPolicy,
+      requestedProvider: parsedRequest.data.metadata?.preferredProvider,
+      allowCallerFallback: parsedRequest.data.metadata?.allowProviderFallback,
+      configuredProviders: configuredIds,
+    });
+    if (!providerAuthz.ok) {
+      logger.info(
+        {
+          requestId,
+          tenantId: policyTenantId,
+          applicationId: policyAppId,
+          requestedProvider: providerAuthz.requestedProvider,
+          providerPolicyVersion: providerAuthz.providerPolicyVersion,
+          reasonCode: providerAuthz.code,
+        },
+        'provider_authorization_denied',
+      );
+      res.status(providerAuthz.httpStatus).json({
+        error: {
+          code: providerAuthz.code,
+          type: providerAuthz.httpStatus === 403 ? 'authorization_error' : 'service_unavailable',
+          message: providerAuthz.message,
+          requestId,
+        },
+      } satisfies ApiErrorResponse);
       return;
     }
 
@@ -665,6 +842,7 @@ export function createApp(options: CreateAppOptions): Express {
       eventType: string,
       outcome: string,
       policyVersion?: string,
+      metadata?: Readonly<Record<string, unknown>>,
     ): Promise<boolean> => {
       if (repository === undefined || auth === undefined || persistedRequestId === undefined) {
         return true;
@@ -680,6 +858,7 @@ export function createApp(options: CreateAppOptions): Express {
           eventType,
           outcome,
           policyVersion,
+          metadata,
         });
         return true;
       } catch (err) {
@@ -833,9 +1012,17 @@ export function createApp(options: CreateAppOptions): Express {
       });
 
       try {
+        const guardedCortexAdapter =
+          cortex.providerId !== undefined
+            ? createAuthorizedCortexAdapter(
+                cortex.providerId,
+                cortex.adapter,
+                effectiveProviderPolicy,
+              )
+            : cortex.adapter;
         const cortexResult = await runCortexEvaluation({
           state: sanitizedState,
-          adapter: cortex.adapter,
+          adapter: guardedCortexAdapter,
           toolGateway,
           budget: cortex.budget,
         });
@@ -1282,19 +1469,49 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    let providerAuditMeta: ProviderExecutionAuditMeta = {
+      requestedProvider: providerAuthz.requestedProvider,
+      selectedProvider: providerAuthz.selectedProvider,
+      actualProvider: null,
+      fallbackUsed: false,
+      attemptedProviders: [],
+      providerPolicyVersion: providerAuthz.providerPolicyVersion,
+    };
+
     try {
       const rawProviderResponse = await provider.complete({
         requestId,
         decisionId: decision.decisionId,
         endpoint: '/v1/chat/completions',
         payload: outboundPayload,
-        preferredProvider: parsedRequest.data.metadata?.preferredProvider,
-        allowFallback: parsedRequest.data.metadata?.allowProviderFallback,
+        preferredProvider: providerAuthz.selectedProvider,
+        allowFallback:
+          parsedRequest.data.metadata?.allowProviderFallback !== false &&
+          providerAuthz.allowedFallbackProviders.length > 0,
+        authorizedProviders: providerAuthz.authorizedOrder,
+        allowedFallbackProviders: providerAuthz.allowedFallbackProviders,
+        providerPolicyVersion: providerAuthz.providerPolicyVersion,
         onProviderSelected: (meta) => {
+          providerAuditMeta = {
+            requestedProvider: providerAuthz.requestedProvider,
+            selectedProvider: providerAuthz.selectedProvider,
+            actualProvider: meta.providerId,
+            fallbackUsed: meta.fallbackUsed,
+            attemptedProviders: [...meta.attemptedProviders],
+            providerPolicyVersion: providerAuthz.providerPolicyVersion,
+          };
           res.setHeader('x-vajra-provider', meta.providerId);
           res.setHeader('x-vajra-provider-fallback', String(meta.fallbackUsed));
+          res.setHeader('x-vajra-provider-policy-version', providerAuthz.providerPolicyVersion);
         },
       });
+      if (providerAuditMeta.actualProvider === null) {
+        providerAuditMeta = {
+          ...providerAuditMeta,
+          actualProvider: provider.providerId,
+          attemptedProviders: [provider.providerId],
+        };
+      }
 
       const validatedResponse = chatCompletionResponseSchema.safeParse(rawProviderResponse);
       if (!validatedResponse.success) {
@@ -1420,6 +1637,7 @@ export function createApp(options: CreateAppOptions): Express {
         'request.completed',
         outputRedactedCount > 0 ? 'ok_output_redacted' : 'ok',
         decision.policyVersion,
+        { providerExecution: providerAuditMeta },
       );
       if (!finalized) {
         const errorBody: ApiErrorResponse = {
@@ -1437,16 +1655,48 @@ export function createApp(options: CreateAppOptions): Express {
 
       res.status(200).json({ ...validatedResponse.data, choices: sanitizedChoices });
     } catch (err) {
+      if (err instanceof ProviderAuthorizationError) {
+        logger.info(
+          {
+            requestId,
+            decisionId: decision.decisionId,
+            code: err.code,
+            providerPolicyVersion: err.providerPolicyVersion,
+          },
+          'provider_authorization_denied',
+        );
+        await safeFinalize(
+          'failed',
+          err.httpStatus,
+          'provider.authorization_denied',
+          'blocked',
+          decision.policyVersion,
+          { providerExecution: providerAuditMeta },
+        );
+        res.status(err.httpStatus).json({
+          error: {
+            code: err.code,
+            type: err.httpStatus === 403 ? 'authorization_error' : 'service_unavailable',
+            message: err.message,
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
       logger.error(
         {
           requestId,
           decisionId: decision.decisionId,
           providerId: provider.providerId,
+          providerPolicyVersion: providerAuditMeta.providerPolicyVersion,
           errorName: err instanceof Error ? err.name : 'UnknownError',
         },
         'provider_call_failed',
       );
-      await safeFinalize('failed', 503, 'provider.call_failed', 'error', decision.policyVersion);
+      await safeFinalize('failed', 503, 'provider.call_failed', 'error', decision.policyVersion, {
+        providerExecution: providerAuditMeta,
+      });
       const errorBody: ApiErrorResponse = {
         error: {
           code: 'provider_unavailable',

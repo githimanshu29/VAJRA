@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/*.d.ts',
       'eslint.config.js',
       'stryker.config.mjs',
+      'scripts/**/*.mjs',
     ],
   },
   js.configs.recommended,
@@ -39,6 +40,7 @@ export default tseslint.config(
   {
     files: [
       'packages/shieldbench/src/cli/**/*.ts',
+      'packages/redforge/src/cli/**/*.ts',
       'packages/database/src/cli/**/*.ts',
       'apps/api/src/cli/**/*.ts',
       'apps/api/src/server.ts',

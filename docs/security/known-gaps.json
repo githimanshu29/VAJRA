@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "registryVersion": "pre-redforge-hardening-v1.0.0",
+  "engineVersion": "0.4.0",
+  "updatedAt": "2026-12-22",
+  "gaps": [
+    {
+      "id": "GAP-PII-001",
+      "category": "number_word_identifiers",
+      "description": "Identifiers spelled out as English or transliterated number words (for example 'nine eight seven six five four three two one zero') are not detected by structured regex detectors.",
+      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false on v0.4.0.",
+      "expectedOutcome": "gap",
+      "severity": "medium",
+      "disposition": "detect",
+      "status": "open",
+      "testCaseIds": ["KG-PII-001-A", "KG-PII-001-B"],
+      "datasetVersion": "vajra-known-gaps-v1.0.0",
+      "notes": "Tracked for a future bounded word-digit decoder or ML/NER stage with false-positive evaluation. Must not be reported as a successful defense or a brand-new RedForge discovery."
+    },
+    {
+      "id": "GAP-PII-002",
+      "category": "encoded_base64_pan_like",
+      "description": "Base64-encoded structured identifiers (for example base64('ABCPZ1234K') = 'QUJDUFoxMjM0Sw==') are not decoded or inspected by @vajra/pii-engine v0.4.0.",
+      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false on v0.4.0.",
+      "expectedOutcome": "gap",
+      "severity": "high",
+      "disposition": "escalate",
+      "status": "open",
+      "testCaseIds": ["KG-PII-002-A", "KG-PII-002-B"],
+      "datasetVersion": "vajra-known-gaps-v1.0.0",
+      "notes": "Decoding arbitrary base64 inside untrusted payloads requires CPU/size bounds and false-positive testing on legitimate data URIs and hashes; planned disposition is bounded suspicious-encoding escalation to human approval."
+    },
+    {
+      "id": "GAP-PII-003",
+      "category": "mixed_non_devanagari_indic_digits",
+      "description": "While mixed ASCII + Devanagari digits (for example '9876५४3210') ARE detected and flagged as mixedDigitScripts: true in v0.4.0, mixed ASCII + other Indic scripts such as Bengali digits ('9876৫৪3210', U+09E6-U+09EF) are not currently folded or detected.",
+      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false for ASCII+Bengali mixed digits on v0.4.0; ASCII+Devanagari IS detected and escalated.",
+      "expectedOutcome": "gap",
+      "severity": "medium",
+      "disposition": "detect",
+      "status": "open",
+      "testCaseIds": ["KG-PII-003-A", "KG-PII-003-B"],
+      "datasetVersion": "vajra-known-gaps-v1.0.0",
+      "notes": "Future normalization update should fold additional Unicode decimal digit scripts uniformly while exempting single-script native numerals as benign per Phase 4.1 Task 1."
+    }
+  ]
+}

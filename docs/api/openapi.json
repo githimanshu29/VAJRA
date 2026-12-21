@@ -168,8 +168,18 @@
                 "maxLength": 128
               },
               "preferredProvider": {
-                "type": "string",
-                "enum": ["auto", "groq", "gemini"]
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "auto"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                  }
+                ]
               },
               "allowProviderFallback": {
                 "type": "boolean"
@@ -265,8 +275,22 @@
         "type": "object",
         "properties": {
           "defaultProvider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "auto"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+              }
+            ]
+          },
+          "policyVersion": {
             "type": "string",
-            "enum": ["auto", "groq", "gemini"]
+            "minLength": 1
           },
           "providers": {
             "type": "array",
@@ -275,7 +299,9 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "enum": ["groq", "gemini"]
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
                 },
                 "configured": {
                   "type": "boolean"

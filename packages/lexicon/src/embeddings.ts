@@ -1,13 +1,35 @@
 import crypto from 'node:crypto';
 import {
+  authorizeSingleProvider,
   embeddingMetadataSchema,
   LEXICON_EMBEDDING_DIMENSION,
   type EmbeddingMetadata,
+  type ProviderPolicy,
 } from '@vajra/shared-types';
 
 export interface EmbeddingProvider {
   readonly metadata: EmbeddingMetadata;
   embed(texts: readonly string[]): Promise<number[][]>;
+}
+
+/**
+ * Wraps an embedding provider with fail-closed tenant/application provider authorization.
+ * Blocks unauthorized embedding vendors before any text leaves the process.
+ */
+export function createAuthorizedEmbeddingProvider(
+  inner: EmbeddingProvider,
+  policy: ProviderPolicy | null,
+): EmbeddingProvider {
+  return {
+    metadata: inner.metadata,
+    embed(texts: readonly string[]): Promise<number[][]> {
+      const authz = authorizeSingleProvider(policy, inner.metadata.embeddingModel, 'primary');
+      if (!authz.ok) {
+        return Promise.reject(authz.error);
+      }
+      return inner.embed(texts);
+    },
+  };
 }
 
 export class InvalidEmbeddingError extends Error {

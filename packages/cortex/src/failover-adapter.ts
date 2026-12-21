@@ -1,4 +1,4 @@
-import type { LlmProviderId } from '@vajra/shared-types';
+import { authorizeSingleProvider, type ProviderPolicy } from '@vajra/shared-types';
 import {
   CortexAdapterError,
   type CortexAgentCallResult,
@@ -6,17 +6,24 @@ import {
 } from './adapters.js';
 
 export interface NamedCortexAdapter {
-  readonly id: LlmProviderId;
+  readonly id: string;
   readonly adapter: CortexModelAdapter;
 }
 
 export interface CreateFailoverCortexAdapterOptions {
   readonly adapters: readonly NamedCortexAdapter[];
+  /**
+   * Optional authoritative tenant/application provider policy.
+   * When provided (including `null`), every primary and fallback candidate MUST
+   * pass authorization; unauthorized targets throw `security_boundary` with zero
+   * outbound calls and zero failover.
+   */
+  readonly providerPolicy?: ProviderPolicy | null | undefined;
   readonly cooldownMs?: number | undefined;
   readonly onFailover?:
     | ((event: {
-        readonly fromProvider: LlmProviderId;
-        readonly toProvider: LlmProviderId;
+        readonly fromProvider: string;
+        readonly toProvider: string;
         readonly reason: string;
       }) => void)
     | undefined;
@@ -39,10 +46,52 @@ function shouldFailoverCortexError(err: unknown): boolean {
 }
 
 /**
+ * Wraps a single Cortex adapter with fail-closed tenant/application provider authorization.
+ */
+export function createAuthorizedCortexAdapter(
+  providerId: string,
+  adapter: CortexModelAdapter,
+  policy: ProviderPolicy | null,
+): CortexModelAdapter {
+  const ensureAuthorized = (): void => {
+    const authz = authorizeSingleProvider(policy, providerId, 'primary');
+    if (!authz.ok) {
+      throw new CortexAdapterError(
+        'security_boundary',
+        authz.error.code,
+        authz.error.message,
+        false,
+      );
+    }
+  };
+
+  return {
+    adapterId: adapter.adapterId,
+    adapterVersion: adapter.adapterVersion,
+    runClassifier: async (ctx) => {
+      ensureAuthorized();
+      return adapter.runClassifier(ctx);
+    },
+    runPolicyAnalyst: async (ctx) => {
+      ensureAuthorized();
+      return adapter.runPolicyAnalyst(ctx);
+    },
+    runRiskAssessor: async (ctx) => {
+      ensureAuthorized();
+      return adapter.runRiskAssessor(ctx);
+    },
+    runRemediation: async (ctx) => {
+      ensureAuthorized();
+      return adapter.runRemediation(ctx);
+    },
+  };
+}
+
+/**
  * Multi-provider failover wrapper for Cortex (e.g., Groq <-> Gemini).
  * Places rate-limited / transient-failing providers into a bounded cooldown and
- * hands over automatically to the next configured provider.
- * Never fails over on `security_boundary` errors.
+ * hands over automatically to the next configured AND policy-authorized provider.
+ * Never fails over on `security_boundary` errors or unauthorized providers.
  */
 export function createFailoverCortexAdapter(
   options: CreateFailoverCortexAdapterOptions,
@@ -50,14 +99,50 @@ export function createFailoverCortexAdapter(
   if (options.adapters.length === 0) {
     throw new Error('createFailoverCortexAdapter requires at least one adapter.');
   }
+  const hasPolicyCheck = options.providerPolicy !== undefined;
+  const policy = options.providerPolicy ?? null;
   const cooldownMs = Math.max(0, options.cooldownMs ?? 60_000);
-  const cooldownUntil = new Map<LlmProviderId, number>();
+  const cooldownUntil = new Map<string, number>();
+
+  const authorizeCandidates = (): NamedCortexAdapter[] => {
+    if (!hasPolicyCheck) {
+      return [...options.adapters];
+    }
+    const authorizedPrimary = options.adapters.filter(
+      (item) => authorizeSingleProvider(policy, item.id, 'primary').ok,
+    );
+    const primaryIds = new Set(authorizedPrimary.map((item) => item.id));
+    const authorizedFallback = options.adapters.filter(
+      (item) => !primaryIds.has(item.id) && authorizeSingleProvider(policy, item.id, 'fallback').ok,
+    );
+    const combined = [...authorizedPrimary, ...authorizedFallback];
+    if (authorizedPrimary.length === 0 && combined.length === 0) {
+      const probeId = options.adapters[0]?.id ?? 'unknown';
+      const denied = authorizeSingleProvider(policy, probeId, 'primary');
+      const code = denied.ok ? 'provider_not_allowed' : denied.error.code;
+      const msg = denied.ok
+        ? 'No configured Cortex provider is authorized by policy.'
+        : denied.error.message;
+      throw new CortexAdapterError('security_boundary', code, msg, false);
+    }
+    if (authorizedPrimary.length === 0) {
+      // Never silently jump to a fallback provider when no primary provider is permitted.
+      throw new CortexAdapterError(
+        'security_boundary',
+        'provider_not_allowed',
+        'No primary Cortex provider is permitted by policy.',
+        false,
+      );
+    }
+    return combined;
+  };
 
   const orderedCandidates = (): NamedCortexAdapter[] => {
+    const eligible = authorizeCandidates();
     const now = Date.now();
     const ready: NamedCortexAdapter[] = [];
     const cooling: NamedCortexAdapter[] = [];
-    for (const item of options.adapters) {
+    for (const item of eligible) {
       const until = cooldownUntil.get(item.id) ?? 0;
       if (until <= now) {
         ready.push(item);
@@ -65,7 +150,7 @@ export function createFailoverCortexAdapter(
         cooling.push(item);
       }
     }
-    // If all are cooling down, still try them in order so recovery is possible.
+    // If all eligible providers are cooling down, still try them in order so recovery is possible.
     return ready.length > 0 ? [...ready, ...cooling] : cooling;
   };
 
@@ -78,6 +163,17 @@ export function createFailoverCortexAdapter(
     for (let i = 0; i < candidates.length; i += 1) {
       const current = candidates[i];
       if (current === undefined) continue;
+      if (hasPolicyCheck) {
+        const authz = authorizeSingleProvider(policy, current.id, i === 0 ? 'primary' : 'fallback');
+        if (!authz.ok) {
+          throw new CortexAdapterError(
+            'security_boundary',
+            authz.error.code,
+            authz.error.message,
+            false,
+          );
+        }
+      }
       try {
         const res = await invoke(current.adapter);
         cooldownUntil.delete(current.id);
@@ -86,6 +182,9 @@ export function createFailoverCortexAdapter(
         lastError = err;
         const next = candidates[i + 1];
         if (!shouldFailoverCortexError(err) || next === undefined) {
+          throw err;
+        }
+        if (hasPolicyCheck && !authorizeSingleProvider(policy, next.id, 'fallback').ok) {
           throw err;
         }
         if (cooldownMs > 0) {

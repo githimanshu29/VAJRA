@@ -18,7 +18,8 @@
       "@vajra/cortex": ["./packages/cortex/src/index.ts"],
       "@vajra/testkit": ["./packages/testkit/src/index.ts"],
       "@vajra/api": ["./apps/api/src/index.ts"],
-      "@vajra/shieldbench": ["./packages/shieldbench/src/index.ts"]
+      "@vajra/shieldbench": ["./packages/shieldbench/src/index.ts"],
+      "@vajra/redforge": ["./packages/redforge/src/index.ts"]
     }
   },
   "include": [

@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import {
   LLM_PROVIDER_IDS,
+  ProviderAuthorizationError,
   type ChatCompletionResponse,
   type LlmProvider,
   type LlmProviderId,
@@ -213,11 +214,11 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
   if (options.providers.length === 0) {
     throw new Error('createFailoverLlmProvider requires at least one configured provider.');
   }
-  const byId = new Map<LlmProviderId, NamedLlmProvider>();
+  const byId = new Map<string, NamedLlmProvider>();
   for (const p of options.providers) {
     byId.set(p.providerId, p);
   }
-  const configuredOrder = options.providers.map((p) => p.providerId);
+  const configuredOrder: string[] = options.providers.map((p) => p.providerId);
   const firstId = configuredOrder[0];
   const defaultPref: PreferredProvider =
     options.defaultProvider !== undefined &&
@@ -225,14 +226,14 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
       ? options.defaultProvider
       : 'auto';
   const cooldownMs = Math.max(0, options.cooldownMs ?? 60_000);
-  const cooldownUntil = new Map<LlmProviderId, number>();
+  const cooldownUntil = new Map<string, number>();
 
   const buildOrder = (
     preferred: PreferredProvider | undefined,
     allowFallback: boolean,
-  ): LlmProviderId[] => {
+  ): string[] => {
     const requested = preferred ?? defaultPref;
-    const primary: LlmProviderId | undefined =
+    const primary: string | undefined =
       requested !== 'auto' && byId.has(requested)
         ? requested
         : defaultPref !== 'auto' && byId.has(defaultPref)
@@ -257,19 +258,82 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
   return {
     providerId: `failover(${configuredOrder.join('->')})`,
 
+    configuredProviderIds(): readonly string[] {
+      return [...configuredOrder];
+    },
+
     async complete(input: ProviderCompletionInput): Promise<ChatCompletionResponse> {
-      const allowFallback = input.allowFallback !== false;
+      const hasExplicitAllowlist = input.authorizedProviders !== undefined;
+      const authorizedSet = hasExplicitAllowlist ? new Set(input.authorizedProviders) : undefined;
+      const fallbackSet = hasExplicitAllowlist
+        ? new Set(input.allowedFallbackProviders ?? [])
+        : undefined;
+      const allowFallback = hasExplicitAllowlist
+        ? input.allowFallback !== false && (fallbackSet?.size ?? 0) > 0
+        : input.allowFallback !== false;
       const requested = input.preferredProvider ?? defaultPref;
-      if (requested !== 'auto' && !byId.has(requested)) {
+
+      if (input.authorizedProviders !== undefined) {
+        if (input.authorizedProviders.length === 0) {
+          throw new ProviderAuthorizationError(
+            'provider_not_allowed',
+            'Provider policy allows zero providers (default deny).',
+            403,
+            input.providerPolicyVersion ?? null,
+          );
+        }
+        if (requested !== 'auto' && authorizedSet !== undefined && !authorizedSet.has(requested)) {
+          throw new ProviderAuthorizationError(
+            'provider_not_allowed',
+            'Requested provider is not permitted by the application provider policy.',
+            403,
+            input.providerPolicyVersion ?? null,
+          );
+        }
+      } else if (requested !== 'auto' && !byId.has(requested)) {
         throw new ProviderHttpError(
-          requested,
+          requested as LlmProviderId,
           null,
           false,
           `Requested provider ${requested} is not configured.`,
         );
       }
 
-      const order = buildOrder(requested, allowFallback);
+      const rawOrder = hasExplicitAllowlist
+        ? (input.authorizedProviders ?? []).filter((id) => byId.has(id))
+        : buildOrder(requested, allowFallback);
+
+      const now = Date.now();
+      const order = (() => {
+        if (!hasExplicitAllowlist) {
+          return rawOrder;
+        }
+        const primary = rawOrder[0];
+        if (primary === undefined) {
+          return [];
+        }
+        if (!allowFallback) {
+          return [primary];
+        }
+        const candidates = [
+          primary,
+          ...rawOrder.slice(1).filter((id) => fallbackSet?.has(id) === true),
+        ];
+        // Honor explicit primary first if not cooling; skip cooling provider only to an approved fallback.
+        const ready = candidates.filter((id) => (cooldownUntil.get(id) ?? 0) <= now);
+        const cooling = candidates.filter((id) => (cooldownUntil.get(id) ?? 0) > now);
+        return ready.length > 0 ? [...ready, ...cooling] : cooling;
+      })();
+
+      if (order.length === 0) {
+        throw new ProviderHttpError(
+          (requested !== 'auto' ? requested : (firstId ?? 'groq')) as LlmProviderId,
+          null,
+          false,
+          'No authorized downstream LLM provider is configured.',
+        );
+      }
+
       const attempted: string[] = [];
       let lastError: unknown;
 
@@ -278,6 +342,19 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
         const provider = providerId !== undefined ? byId.get(providerId) : undefined;
         if (providerId === undefined || provider === undefined) {
           continue;
+        }
+        if (
+          hasExplicitAllowlist &&
+          authorizedSet !== undefined &&
+          !authorizedSet.has(providerId) &&
+          fallbackSet?.has(providerId) !== true
+        ) {
+          throw new ProviderAuthorizationError(
+            'provider_not_allowed',
+            'Attempted fallback provider is outside the application allowlist.',
+            403,
+            input.providerPolicyVersion ?? null,
+          );
         }
         attempted.push(providerId);
 
@@ -288,7 +365,10 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
           });
           cooldownUntil.delete(providerId);
           const fallbackUsed =
-            i > 0 || (requested !== 'auto' && requested !== providerId) || attempted.length > 1;
+            i > 0 ||
+            (rawOrder[0] !== undefined && rawOrder[0] !== providerId) ||
+            (requested !== 'auto' && requested !== providerId) ||
+            attempted.length > 1;
           input.onProviderSelected?.({
             providerId,
             fallbackUsed,
@@ -303,6 +383,9 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
             cooldownUntil.set(providerId, Date.now() + cooldownMs);
           }
           if (!retryable || nextId === undefined || !allowFallback) {
+            throw err;
+          }
+          if (hasExplicitAllowlist && fallbackSet?.has(nextId) !== true) {
             throw err;
           }
           options.logger?.warn(
