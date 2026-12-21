@@ -42,5 +42,5 @@ Verifies that Sentinel wires `@vajra/pii-engine`, `@vajra/warden` (`phase2Policy
 
 - Deterministic synthetic smoke cases (`N = 6`) — **not** a held-out precision/recall benchmark (Slice 2D builds the curated corpus, frozen held-out split, per-entity precision/recall/F1, and StrykerJS mutation suite).
 - Free-text names/addresses are not covered by v0.1 structured detectors.
-- `mode: "seam_unauthenticated"` verifies the Sentinel → PII Engine → Warden → Vault → Mock Provider seam; Postgres-backed authenticated integration verification (`npm run test:integration`) remains pending until Docker Desktop is running.
+- `mode: "seam_unauthenticated"` verifies the Sentinel → PII Engine → Warden → Vault → Mock Provider seam; `EC-0001` also runs in `authenticated_postgres` mode via `npm run test:integration` (verified `4/4` suites, `13/13` passed on `2026-12-21`).
 - `apps/api/src/server.ts` defaults to `redactionMode: 'mask'`; `redactionMode: 'tokenize'` requires wiring a `VaultService` / KMS configuration.

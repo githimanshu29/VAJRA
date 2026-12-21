@@ -53,3 +53,16 @@ export const decisionRouteEnum = pgEnum('vajra_decision_route', [
 ]);
 
 export const actorTypeEnum = pgEnum('vajra_actor_type', ['api_key', 'member', 'system', 'worker']);
+
+export const policyVersionStatusEnum = pgEnum('vajra_policy_version_status', [
+  'draft',
+  'approved',
+  'superseded',
+  'revoked',
+]);
+
+export const policyClassificationEnum = pgEnum('vajra_policy_classification', [
+  'public',
+  'internal',
+  'confidential',
+]);

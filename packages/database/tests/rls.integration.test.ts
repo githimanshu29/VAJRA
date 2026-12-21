@@ -454,7 +454,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(7);
+    expect(secondRun.skipped).toHaveLength(8);
 
     await expect(
       bootstrapDatabase({
@@ -466,6 +466,106 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
 
     await expect(
       appPool.query('SELECT name FROM public.vajra_schema_migrations;'),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('enforces FORCE RLS, SELECT-only grants, composite FKs, FTS tsvector, and pgvector(384) on Lexicon tables', async () => {
+    const docA = '1111aaaa-1111-4111-8111-111111111111';
+    const docB = '2222bbbb-2222-4222-8222-222222222222';
+    const verA = '3333aaaa-3333-4333-8333-333333333333';
+    const verB = '4444bbbb-4444-4444-8444-444444444444';
+    const chunkA = '5555aaaa-5555-4555-8555-555555555555';
+    const chunkB = '6666bbbb-6666-4666-8666-666666666666';
+    const vecA = `[${[1, ...new Array<number>(383).fill(0)].join(',')}]`;
+    const vecB = `[${[0, 1, ...new Array<number>(382).fill(0)].join(',')}]`;
+    const fakeHash = 'a'.repeat(64);
+
+    await adminPool.query(
+      `INSERT INTO public.policy_documents (id, tenant_id, slug, title, jurisdiction, classification, source_uri, source_hash)
+       VALUES
+         ($1, $3, 'doc-a', 'Doc A', 'IN', 'internal', 'policy://a', $5),
+         ($2, $4, 'doc-b', 'Doc B', 'IN', 'internal', 'policy://b', $5);`,
+      [docA, docB, TENANT_A, TENANT_B, fakeHash],
+    );
+    await adminPool.query(
+      `INSERT INTO public.policy_versions (id, tenant_id, document_id, version_number, status, content_hash, effective_from, approved_at)
+       VALUES
+         ($1, $3, $5, 1, 'approved', $7, '2026-01-01T00:00:00Z', '2025-12-20T00:00:00Z'),
+         ($2, $4, $6, 1, 'approved', $7, '2026-01-01T00:00:00Z', '2025-12-20T00:00:00Z');`,
+      [verA, verB, TENANT_A, TENANT_B, docA, docB, fakeHash],
+    );
+    await adminPool.query(
+      `INSERT INTO public.policy_chunks (id, tenant_id, document_id, version_id, chunk_index, section_path, content, start_offset, end_offset, token_count)
+       VALUES
+         ($1, $3, $5, $7, 0, 'Retention', 'Consent records retained strictly for purpose duration.', 0, 54, 7),
+         ($2, $4, $6, $8, 0, 'Secrets', 'Tenant B confidential encryption policy.', 0, 40, 5);`,
+      [chunkA, chunkB, TENANT_A, TENANT_B, docA, docB, verA, verB],
+    );
+    await adminPool.query(
+      `INSERT INTO public.policy_embeddings (tenant_id, chunk_id, version_id, embedding_model, embedding_version, embedding_dimension, embedding)
+       VALUES
+         ($1, $3, $5, 'vajra-local-hash', '1.0.0', 384, $7::vector),
+         ($2, $4, $6, 'vajra-local-hash', '1.0.0', 384, $8::vector);`,
+      [TENANT_A, TENANT_B, chunkA, chunkB, verA, verB, vecA, vecB],
+    );
+
+    // Cross-tenant composite FK rejected (Tenant A version pointing to Tenant B document).
+    await expect(
+      adminPool.query(
+        `INSERT INTO public.policy_versions (tenant_id, document_id, version_number, status, content_hash, effective_from, approved_at)
+         VALUES ($1, $2, 2, 'approved', $3, '2026-01-01T00:00:00Z', '2025-12-20T00:00:00Z');`,
+        [TENANT_A, docB, fakeHash],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+
+    // Dimension mismatch CHECK rejected.
+    await expect(
+      adminPool.query(
+        `INSERT INTO public.policy_embeddings (tenant_id, chunk_id, version_id, embedding_model, embedding_version, embedding_dimension, embedding)
+         VALUES ($1, $2, $3, 'bad-model', '1.0.0', 128, $4::vector);`,
+        [TENANT_A, chunkA, verA, vecA],
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    // app_runtime sees only Tenant A rows for FTS and pgvector cosine distance.
+    await withTenantTransaction(appPool, TENANT_A, async ({ client }) => {
+      const fts = await client.query<{ id: string }>(
+        `SELECT id FROM public.policy_chunks WHERE search_vector @@ plainto_tsquery('english', 'consent');`,
+      );
+      expect(fts.rows.map((r) => r.id)).toEqual([chunkA]);
+
+      const vec = await client.query<{ chunk_id: string; dist: number }>(
+        `SELECT chunk_id, (embedding <=> $1::vector)::float8 AS dist FROM public.policy_embeddings ORDER BY dist ASC;`,
+        [vecA],
+      );
+      expect(vec.rows).toHaveLength(1);
+      expect(vec.rows[0]?.chunk_id).toBe(chunkA);
+      expect(vec.rows[0]?.dist).toBeCloseTo(0, 6);
+    });
+
+    // app_runtime is strictly SELECT-only on all 4 Lexicon tables (42501 on writes).
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `INSERT INTO public.policy_documents (tenant_id, slug, title, jurisdiction, source_uri, source_hash)
+           VALUES ($1, 'rogue', 'Rogue', 'IN', 'policy://rogue', $2);`,
+          [TENANT_A, fakeHash],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query("UPDATE public.policy_chunks SET content = 'tampered' WHERE id = $1;", [
+          chunkA,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query('DELETE FROM public.policy_embeddings WHERE chunk_id = $1;', [chunkA]),
+      ),
     ).rejects.toMatchObject({ code: '42501' });
   });
 });

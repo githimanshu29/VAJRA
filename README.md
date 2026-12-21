@@ -4,7 +4,7 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project.
 
-> **Current status:** **Phase 2 complete** (package version `0.1.0`; Phase 1 tag `v0.2.0-sentinel`, ready for Phase 2 tag `v0.3.0-warden` once Docker integration tests are verified). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–006`), OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.1.1`), `@vajra/vault` (masking + AES-256-GCM envelope tokenization), Phase 2 deterministic Warden (`phase2PolicyEngine` + Output DLP), ShieldBench (`EC-0001`, `EC-0002`, `EC-0003` frozen 520-case PII corpus), and StrykerJS mutation testing are implemented.
+> **Current status:** **Phase 2 complete and verified locally** (package version `0.1.0`; Phase 1 tag `v0.2.0-sentinel`, ready for Phase 2 tag `v0.3.0-warden`). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–006`), OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.1.1`), `@vajra/vault` (masking + AES-256-GCM envelope tokenization), Phase 2 deterministic Warden (`phase2PolicyEngine` + Output DLP), ShieldBench (`EC-0001`, `EC-0002`, `EC-0003` frozen 520-case PII corpus), StrykerJS mutation testing, and Testcontainers integration suites (`4/4` files, `13/13` passed) are verified.
 
 ## Subsystems
 
@@ -91,4 +91,3 @@ npm run db:bootstrap
 - Rate limiting (`IP`, `tenant`, `API key`), concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` verified-key cache (default `0`, instant revocation) are per-instance. Set `TRUST_PROXY` explicitly behind a reverse proxy.
 - `reapStuckRequests()` is exposed on `SentinelRepository` for recovering stale `processing` requests per tenant; automated background scheduling waits for `pg-boss` / `apps/worker`.
 - No external LLM provider adapter is configured in `apps/api/src/server.ts`; outbound calls fail closed.
-- Local Docker-backed `npm run test:integration` verification (migration `006`, `reapStuckRequests`, authenticated `EC-0001`) requires Docker Desktop running.

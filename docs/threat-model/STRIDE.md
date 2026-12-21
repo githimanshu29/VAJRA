@@ -33,4 +33,3 @@ Format: `Threat -> Asset -> Attack path -> Control -> Test case -> Metric -> Own
 - No Lexicon RAG (Phase 3), Cortex agents (Phase 4), RedForge (Phase 5), distributed OpenTelemetry/Sentry/Ledger hash chain (Phase 6), or deletion saga/dashboard/SDK (Phase 7).
 - Rate limiting, concurrency cap, and in-memory HMAC nonce store are per-instance (distributed store deferred until multi-replica deployment).
 - No external LLM provider adapter configured in `apps/api/src/server.ts`; outbound calls fail closed.
-- Migration `006`, `reapStuckRequests`, and authenticated Postgres `EC-0001` remain pending re-verification until Docker Desktop is running locally (CI runs Testcontainers on GitHub Actions).
