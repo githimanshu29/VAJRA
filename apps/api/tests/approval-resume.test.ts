@@ -13,6 +13,7 @@ import {
 import { createLogger } from '@vajra/config';
 import {
   computeRequestFingerprint,
+  createInMemoryProviderPolicyRepository,
   type ApprovalGrantRecord,
   type ApprovalRepository,
   type PendingApprovalPreviewData,
@@ -267,6 +268,24 @@ describe('ADR-0006 signed one-time approval-resume API (Slice 4C)', () => {
     const app = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: createInMemoryProviderPolicyRepository([
+        {
+          tenantId: TENANT_A,
+          applicationId: APP_A,
+          allowedProviders: ['recording-mock-provider'],
+          allowedFallbackProviders: [],
+          policyVersion: 'v1',
+          enabled: true,
+        },
+        {
+          tenantId: TENANT_B,
+          applicationId: APP_B,
+          allowedProviders: ['recording-mock-provider'],
+          allowedFallbackProviders: [],
+          policyVersion: 'v1',
+          enabled: true,
+        },
+      ]),
       auth: { repository: authRepo },
       repository: sentinelRepo,
       approvals: { repository: approvalRepo, signer, verifier },

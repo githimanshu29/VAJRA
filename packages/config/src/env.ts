@@ -3,6 +3,45 @@ import { z } from 'zod';
 export const nodeEnvSchema = z.enum(['development', 'test', 'production']);
 export type NodeEnv = z.infer<typeof nodeEnvSchema>;
 
+export const vajraEnvSchema = z.enum(['development', 'test', 'staging', 'production']);
+export type VajraEnv = z.infer<typeof vajraEnvSchema>;
+
+export class UnsafeTestModeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsafeTestModeError';
+  }
+}
+
+/**
+ * Central fail-closed guard for unauthenticated test-only execution modes.
+ * Unauthenticated access is permitted ONLY when BOTH `VAJRA_ENV === 'test'`
+ * AND `NODE_ENV === 'test'`. Missing, misspelled, development, staging, or
+ * production values are unconditionally rejected.
+ */
+export function assertTestBypassAllowed(
+  vajraEnv: string | undefined,
+  nodeEnv: string | undefined,
+): void {
+  const parsedVajraEnv = vajraEnvSchema.safeParse(vajraEnv);
+  if (!parsedVajraEnv.success) {
+    throw new UnsafeTestModeError(
+      'Unauthenticated test bypass requires VAJRA_ENV="test" and NODE_ENV="test" (VAJRA_ENV missing or invalid).',
+    );
+  }
+  const parsedNodeEnv = nodeEnvSchema.safeParse(nodeEnv);
+  if (!parsedNodeEnv.success) {
+    throw new UnsafeTestModeError(
+      'Unauthenticated test bypass requires VAJRA_ENV="test" and NODE_ENV="test" (NODE_ENV missing or invalid).',
+    );
+  }
+  if (parsedVajraEnv.data !== 'test' || parsedNodeEnv.data !== 'test') {
+    throw new UnsafeTestModeError(
+      `Unauthenticated test bypass forbidden when VAJRA_ENV="${parsedVajraEnv.data}" and NODE_ENV="${parsedNodeEnv.data}".`,
+    );
+  }
+}
+
 export const logLevelSchema = z.enum([
   'fatal',
   'error',
@@ -40,6 +79,7 @@ export const trustProxySchema = z
 
 export const envSchema = z.object({
   NODE_ENV: nodeEnvSchema.default('development'),
+  VAJRA_ENV: vajraEnvSchema.optional(),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   HOST: z.string().min(1).default('127.0.0.1'),
   LOG_LEVEL: logLevelSchema.default('info'),

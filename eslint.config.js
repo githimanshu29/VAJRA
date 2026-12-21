@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/*.d.ts',
       'eslint.config.js',
       'stryker.config.mjs',
+      'scripts/**/*.mjs',
     ],
   },
   js.configs.recommended,

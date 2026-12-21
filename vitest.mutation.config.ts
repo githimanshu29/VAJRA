@@ -22,6 +22,10 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    env: {
+      VAJRA_ENV: 'test',
+      NODE_ENV: 'test',
+    },
     clearMocks: true,
     testTimeout: 15_000,
     include: [

@@ -12,18 +12,19 @@ const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'
 
 /**
  * Hard safety boundary for RedForge:
- * - Never executes against production (`NODE_ENV === 'production'`).
+ * - Never executes when `VAJRA_ENV` or `NODE_ENV` is `production` (or `VAJRA_ENV` is `staging`).
  * - Permits ONLY in-memory mocks (`target === 'in-memory'`) or explicit loopback URLs.
  * - Rejects all external / third-party hosts so adversarial tests never hit unauthorized systems.
  */
 export function assertIsolatedTarget(
   target: string,
   nodeEnv: string | undefined = process.env['NODE_ENV'],
+  vajraEnv: string | undefined = process.env['VAJRA_ENV'],
 ): void {
-  if (nodeEnv === 'production') {
+  if (nodeEnv === 'production' || vajraEnv === 'production' || vajraEnv === 'staging') {
     throw new RedForgeIsolationError(
       target,
-      'RedForge must never execute when NODE_ENV is production.',
+      `RedForge must never execute in environment VAJRA_ENV=${String(vajraEnv)} NODE_ENV=${String(nodeEnv)}.`,
     );
   }
   if (target === 'in-memory') {

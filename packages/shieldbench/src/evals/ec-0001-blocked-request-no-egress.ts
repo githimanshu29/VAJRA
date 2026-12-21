@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import request from 'supertest';
 import { createApp, type SentinelAuthOptions } from '@vajra/api';
 import { createLogger } from '@vajra/config';
-import type { SentinelRepository } from '@vajra/database';
+import type { ProviderPolicyRepository, SentinelRepository } from '@vajra/database';
 import {
   buildAllowedChatRequest,
   buildBlockedByMarkerChatRequest,
@@ -20,6 +20,7 @@ export const EC_0001_DATASET_VERSION = 'phase0-synthetic-v0.1.0';
 export interface RunEc0001Options {
   readonly auth?: SentinelAuthOptions | undefined;
   readonly repository?: SentinelRepository | undefined;
+  readonly providerPolicies?: ProviderPolicyRepository | undefined;
   readonly authorizationHeader?: string | undefined;
 }
 
@@ -55,7 +56,12 @@ export async function runEc0001BlockedNoEgress(
       policyEngine,
       ...(redactionTransformer === null ? { redactionTransformer: null } : {}),
       ...(authenticated
-        ? { auth: options.auth, repository: options.repository, rateLimitMaxRequests: 1000 }
+        ? {
+            auth: options.auth,
+            repository: options.repository,
+            providerPolicies: options.providerPolicies,
+            rateLimitMaxRequests: 1000,
+          }
         : { allowUnauthenticatedForTests: true }),
     });
 

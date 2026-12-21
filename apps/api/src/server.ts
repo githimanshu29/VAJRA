@@ -8,7 +8,11 @@ import {
   DEFAULT_CORTEX_PROMPT_VERSION,
   type NamedCortexAdapter,
 } from '@vajra/cortex';
-import { createDbPool, createPostgresSentinelRepository } from '@vajra/database';
+import {
+  createDbPool,
+  createPostgresProviderPolicyRepository,
+  createPostgresSentinelRepository,
+} from '@vajra/database';
 import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
 import {
@@ -161,6 +165,7 @@ const app = createApp({
           repository: createPostgresApiKeyLookupRepository(pool),
           ...(authCache !== undefined ? { cache: authCache } : {}),
         },
+        providerPolicies: createPostgresProviderPolicyRepository(pool),
         repository: createPostgresSentinelRepository(pool),
         readinessChecks: {
           database: async () => {
@@ -182,6 +187,7 @@ const server = app.listen(env.PORT, env.HOST, () => {
       host: env.HOST,
       port: env.PORT,
       nodeEnv: env.NODE_ENV,
+      vajraEnv: env.VAJRA_ENV ?? null,
       version: SERVICE_VERSION,
       databaseConfigured: pool !== undefined,
       configuredProviders: configuredProviders.map((p) => p.providerId),

@@ -13,6 +13,7 @@ import {
 import { createLogger } from '@vajra/config';
 import {
   bootstrapDatabase,
+  createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
   readPhase1SqlFile,
 } from '@vajra/database';
@@ -84,6 +85,12 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
         ($2, $4, 'App B', 'app-b', ARRAY['phase0_eval_allowed', 'phase0_eval_blocked_marker', 'phase0_eval_blocked_tag', 'phase0_eval_review']);`,
       [APP_A, APP_B, TENANT_A, TENANT_B],
     );
+    await adminPool.query(
+      `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, allowed_fallback_providers, policy_version, enabled) VALUES
+        ($1, $3, ARRAY['recording-mock-provider'], '{}'::text[], 'int-v1', true),
+        ($2, $4, ARRAY['recording-mock-provider'], '{}'::text[], 'int-v1', true);`,
+      [TENANT_A, TENANT_B, APP_A, APP_B],
+    );
 
     const [hashA, hashB] = await Promise.all([
       hashApiKeySecret(keyA.keySecret),
@@ -109,6 +116,7 @@ describe('Sentinel end-to-end API + auth + RLS integration (Testcontainers)', ()
     app = createApp({
       logger: createLogger({ level: 'silent', service: 'sentinel-integration' }),
       provider: mockProvider,
+      providerPolicies: createPostgresProviderPolicyRepository(appPool),
       auth: { repository: createPostgresApiKeyLookupRepository(appPool) },
       repository: createPostgresSentinelRepository(appPool),
       rateLimitMaxRequests: 100,

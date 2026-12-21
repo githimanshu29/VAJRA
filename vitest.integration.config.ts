@@ -22,6 +22,10 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    env: {
+      VAJRA_ENV: 'test',
+      NODE_ENV: 'test',
+    },
     clearMocks: true,
     include: ['apps/*/tests/**/*.integration.test.ts', 'packages/*/tests/**/*.integration.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],

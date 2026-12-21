@@ -9,7 +9,7 @@ import {
   type ApiKeyLookupRepository,
 } from '@vajra/auth';
 import { createLogger } from '@vajra/config';
-import type { SentinelRepository } from '@vajra/database';
+import { createInMemoryProviderPolicyRepository, type SentinelRepository } from '@vajra/database';
 import {
   buildAllowedChatRequest,
   buildBlockedByMarkerChatRequest,
@@ -102,13 +102,45 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     };
   }
 
-  it('refuses allowUnauthenticatedForTests when NODE_ENV is production', () => {
-    const previous = process.env['NODE_ENV'];
+  function makePolicyRepo(allowedProviders: string[] = ['recording-mock-provider', 'slow-mock']) {
+    return createInMemoryProviderPolicyRepository([
+      {
+        tenantId: TENANT_A,
+        applicationId: APP_A,
+        allowedProviders,
+        allowedFallbackProviders: [],
+        policyVersion: 'v1',
+        enabled: true,
+      },
+    ]);
+  }
+
+  it('rejects unsafe allowUnauthenticatedForTests environments (VAJRA_ENV and NODE_ENV guard)', () => {
+    const prevNode = process.env['NODE_ENV'];
+    const prevVajra = process.env['VAJRA_ENV'];
     process.env['NODE_ENV'] = 'production';
+    process.env['VAJRA_ENV'] = 'production';
     try {
-      expect(() => createApp({ logger, allowUnauthenticatedForTests: true })).toThrow(/production/);
+      expect(() => createApp({ logger, allowUnauthenticatedForTests: true })).toThrow(/forbidden/i);
+      expect(() =>
+        createApp({
+          logger,
+          allowUnauthenticatedForTests: true,
+          vajraEnv: 'test',
+          nodeEnv: 'development',
+        }),
+      ).toThrow(/forbidden/i);
+      expect(() =>
+        createApp({
+          logger,
+          allowUnauthenticatedForTests: true,
+          vajraEnv: undefined,
+          nodeEnv: 'test',
+        }),
+      ).toThrow(/forbidden|missing|invalid/i);
     } finally {
-      process.env['NODE_ENV'] = previous;
+      process.env['NODE_ENV'] = prevNode;
+      process.env['VAJRA_ENV'] = prevVajra;
     }
   });
 
@@ -207,6 +239,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const app = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       repository: failingRepo,
     });
@@ -247,6 +280,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const app = createApp({
       logger,
       provider: createRecordingMockProvider(),
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       rateLimitWindowMs: 60_000,
       rateLimitMaxRequests: 100,
@@ -335,6 +369,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const app = createApp({
       logger,
       provider: slowProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       maxConcurrentRequests: 1,
     });
@@ -398,6 +433,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const unconfiguredApp = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       repository: repo,
     });
@@ -419,6 +455,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const configuredApp = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       repository: repo,
       principalRefSecret: secret,
@@ -458,6 +495,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const app = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: makeAuthRepo() },
       repository: repo,
     });
@@ -516,6 +554,7 @@ describe('Sentinel Slice 1C middleware and route guards', () => {
     const emptyPurposesApp = createApp({
       logger,
       provider: mockProvider,
+      providerPolicies: makePolicyRepo(),
       auth: { repository: emptyPurposesRepo },
       repository: repo,
     });

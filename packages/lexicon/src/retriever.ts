@@ -1,11 +1,13 @@
 import type pg from 'pg';
 import { withTenantTransaction } from '@vajra/database';
 import {
+  authorizeSingleProvider,
   LEXICON_EMBEDDING_DIMENSION,
   lexiconRetrievalQuerySchema,
   retrievedPassageSchema,
   type LexiconRetrievalQuery,
   type PolicyClassification,
+  type ProviderPolicy,
   type RetrievalMode,
   type RetrievedPassage,
 } from '@vajra/shared-types';
@@ -50,6 +52,13 @@ export interface CreatePostgresLexiconRetrieverOptions {
   /** Should use least-privilege app_runtime or worker_runtime (SELECT-only on Lexicon tables). */
   readonly pool: pg.Pool;
   readonly embeddingProvider: EmbeddingProvider;
+  /**
+   * Optional authoritative tenant/application provider policy.
+   * When provided (including `null`), both the embedding model provider ID and any
+   * configured reranker provider ID must be permitted before execution.
+   */
+  readonly providerPolicy?: ProviderPolicy | null | undefined;
+  readonly rerankProviderId?: string | undefined;
 }
 
 interface RawPassageRow {
@@ -160,6 +169,26 @@ export function createPostgresLexiconRetriever(
           query.embeddingModel,
           query.embeddingVersion,
         );
+      }
+
+      if (options.providerPolicy !== undefined) {
+        if (query.mode === 'dense_vector' || query.mode === 'hybrid_rrf') {
+          const embedAuthz = authorizeSingleProvider(
+            options.providerPolicy,
+            options.embeddingProvider.metadata.embeddingModel,
+            'primary',
+          );
+          if (!embedAuthz.ok) {
+            throw embedAuthz.error;
+          }
+        }
+        if (query.rerank !== 'none') {
+          const rerankId = options.rerankProviderId ?? query.rerank;
+          const rerankAuthz = authorizeSingleProvider(options.providerPolicy, rerankId, 'primary');
+          if (!rerankAuthz.ok) {
+            throw rerankAuthz.error;
+          }
+        }
       }
 
       const asOfIso = query.asOf ?? new Date().toISOString();

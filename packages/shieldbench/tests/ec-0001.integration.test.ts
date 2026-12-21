@@ -9,6 +9,7 @@ import {
 } from '@vajra/auth';
 import {
   bootstrapDatabase,
+  createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
   readPhase1SqlFile,
 } from '@vajra/database';
@@ -65,6 +66,11 @@ describe('ShieldBench EC-0001 (authenticated PostgreSQL + tightened app_runtime)
        VALUES ($1, $2, 'EC App', 'ec-app', ARRAY['phase0_eval_allowed', 'phase0_eval_blocked_marker', 'phase0_eval_blocked_tag', 'phase0_eval_review']);`,
       [APP_A, TENANT_A],
     );
+    await adminPool.query(
+      `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, allowed_fallback_providers, policy_version, enabled)
+       VALUES ($1, $2, ARRAY['recording-mock-provider'], '{}'::text[], 'ec0001-v1', true);`,
+      [TENANT_A, APP_A],
+    );
     const hash = await hashApiKeySecret(apiKey.keySecret);
     await adminPool.query(
       `INSERT INTO public.api_keys (tenant_id, application_id, key_prefix, key_hash, label, scopes)
@@ -95,6 +101,7 @@ describe('ShieldBench EC-0001 (authenticated PostgreSQL + tightened app_runtime)
     const result = await runEc0001BlockedNoEgress({
       auth: { repository: authRepo },
       repository: sentinelRepo,
+      providerPolicies: createPostgresProviderPolicyRepository(appPool),
       authorizationHeader: `Bearer ${apiKey.plaintextKey}`,
     });
 
