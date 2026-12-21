@@ -357,4 +357,115 @@ describe('Sentinel API (@vajra/api)', () => {
       expect(readLogs()).not.toContain(synthPan);
     }
   });
+
+  it('enforces mandatory egress re-scan on both ALLOW_REDACTED and ALLOW_UNMODIFIED paths', async () => {
+    const synthPan = 'ABCPZ1234K';
+    const synthPhone = '+91 9876543210';
+    const obfPan = Array.from(synthPan).join('\u200B');
+
+    // 1. ALLOW_REDACTED with buggy transformer that fails to redact PAN -> 503, 0 provider calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: (input) => ({
+          messages: [...input.messages],
+          redactedCount: 0,
+          entityTypes: [],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Please verify PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(res.headers['x-vajra-input-redacted']).toBeUndefined();
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+
+    // 2. ALLOW_REDACTED with buggy transformer that introduces obfuscated PII -> 503, 0 calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: () => ({
+          messages: [{ role: 'user', content: `Rewritten ${obfPan}` }],
+          redactedCount: 1,
+          entityTypes: ['IN_PAN'],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Please verify PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(readLogs()).not.toContain(obfPan);
+      expect(readLogs()).not.toContain(synthPan);
+    }
+
+    // 3. ALLOW_UNMODIFIED from a buggy/bypassing policyEngine on a request with PII -> 503, 0 calls.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const bypassingEngine: PolicyEngine = {
+        policyVersion: 'bypass-bug-v0',
+        evaluate() {
+          return {
+            decisionId: crypto.randomUUID(),
+            decision: 'ALLOW_UNMODIFIED',
+            baseDecision: 'ALLOW_UNMODIFIED',
+            route: 'deterministic_fast_path',
+            policyVersion: 'bypass-bug-v0',
+            ruleIds: [],
+            reasonCode: 'buggy_allow',
+            evaluatedAt: new Date().toISOString(),
+          };
+        },
+      };
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        policyEngine: bypassingEngine,
+        allowUnauthenticatedForTests: true,
+      });
+
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest(`Call ${synthPhone} for PAN ${synthPan}.`));
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+      expect(JSON.stringify(res.body)).not.toContain(synthPan);
+      expect(JSON.stringify(res.body)).not.toContain('9876543210');
+      expect(readLogs()).not.toContain(synthPan);
+      expect(readLogs()).not.toContain('9876543210');
+    }
+
+    // 4. Control: ALLOW_UNMODIFIED with bare ambiguous `possible` candidate still passes egress.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send(buildAllowedChatRequest('Invoice 202612219999 confirmed.'));
+
+      expect(res.status).toBe(200);
+      expect(mockProvider.getCallCount()).toBe(1);
+    }
+  });
 });

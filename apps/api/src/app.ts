@@ -681,7 +681,6 @@ export function createApp(options: CreateAppOptions): Express {
           ...rawProviderPayload,
           messages: transformed.messages,
         };
-        res.setHeader('x-vajra-input-redacted', 'true');
         logger.info(
           {
             requestId,
@@ -714,6 +713,96 @@ export function createApp(options: CreateAppOptions): Express {
         } satisfies ApiErrorResponse);
         return;
       }
+    }
+
+    // Mandatory independent egress re-scan gate on EVERY outbound provider request
+    // (both ALLOW_UNMODIFIED and ALLOW_REDACTED). Catches failed redaction, unsafe
+    // transformer mutations, or buggy policy bypasses; cannot catch identifiers
+    // missed by the detector on both passes.
+    try {
+      const egressInspections = inspectChatMessages(outboundPayload.messages);
+      const residualEntityTypes = new Set<string>();
+      let failedMessageCount = 0;
+      let hasObfuscationWithFinding = false;
+
+      for (const entry of egressInspections) {
+        const actionable = entry.result.findings.filter(isActionablePiiFinding);
+        const obfuscatedFinding =
+          entry.result.obfuscationDetected && entry.result.findings.length > 0;
+        if (actionable.length > 0 || obfuscatedFinding) {
+          failedMessageCount += 1;
+          if (obfuscatedFinding) {
+            hasObfuscationWithFinding = true;
+          }
+          for (const finding of actionable) {
+            residualEntityTypes.add(finding.entityType);
+          }
+        }
+      }
+
+      if (failedMessageCount > 0) {
+        logger.error(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            decision: decision.decision,
+            failedMessageCount,
+            entityTypes: [...residualEntityTypes],
+            hasObfuscationWithFinding,
+          },
+          'egress_verification_failed_closed',
+        );
+        const persisted = await safeRecordDecision('failed', 503, true);
+        if (!persisted) {
+          res.status(503).json({
+            error: {
+              code: 'persistence_unavailable',
+              type: 'service_unavailable',
+              message: 'Decision persistence failed; request was blocked fail-closed.',
+              requestId,
+              decisionId: decision.decisionId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        res.status(503).json({
+          error: {
+            code: 'egress_verification_failed',
+            type: 'policy_violation',
+            message: 'Outbound payload failed final egress verification and was blocked.',
+            requestId,
+            decisionId: decision.decisionId,
+            ruleIds: ['VAJRA-P3-EGRESS-VERIFY-001'],
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+    } catch (err) {
+      logger.error(
+        {
+          requestId,
+          ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+          decisionId: decision.decisionId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'egress_verification_error_failed_closed',
+      );
+      await safeRecordDecision('failed', 503, true);
+      res.status(503).json({
+        error: {
+          code: 'egress_verification_unavailable',
+          type: 'service_unavailable',
+          message: 'Final egress verification failed; request was blocked fail-closed.',
+          requestId,
+          decisionId: decision.decisionId,
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+
+    if (decision.decision === 'ALLOW_REDACTED') {
+      res.setHeader('x-vajra-input-redacted', 'true');
     }
 
     // Persist decision BEFORE outbound provider egress; fail closed if audit write fails.
