@@ -9,6 +9,7 @@
     { "path": "../shared-types" },
     { "path": "../database" },
     { "path": "../lexicon" },
+    { "path": "../pii-engine" },
     { "path": "../warden" }
   ],
   "include": ["src/**/*.ts"]

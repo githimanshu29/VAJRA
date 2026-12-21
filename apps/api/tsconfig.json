@@ -8,6 +8,7 @@
   "references": [
     { "path": "../../packages/shared-types" },
     { "path": "../../packages/config" },
+    { "path": "../../packages/cortex" },
     { "path": "../../packages/database" },
     { "path": "../../packages/auth" },
     { "path": "../../packages/pii-engine" },

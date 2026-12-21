@@ -17,6 +17,7 @@
     "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
     "@vajra/database": "0.1.0",
     "@vajra/lexicon": "0.1.0",
+    "@vajra/pii-engine": "0.1.0",
     "@vajra/shared-types": "0.1.0",
     "@vajra/warden": "0.1.0",
     "zod": "^4.0.0"
