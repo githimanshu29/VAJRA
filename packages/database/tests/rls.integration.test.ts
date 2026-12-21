@@ -480,7 +480,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(11);
+    expect(secondRun.skipped).toHaveLength(13);
 
     await expect(
       bootstrapDatabase({
@@ -627,6 +627,14 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
           [APP_A],
         ),
       ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // Migrations 011 & 012: app_runtime cannot assume checkpoint_runtime or access langgraph_checkpoint schema.
+    await expect(appPool.query('SET ROLE checkpoint_runtime;')).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(
+      appPool.query('SELECT count(*) FROM langgraph_checkpoint.checkpoints;'),
     ).rejects.toMatchObject({ code: '42501' });
   });
 });

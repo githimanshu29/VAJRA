@@ -5,6 +5,11 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "references": [{ "path": "../shared-types" }, { "path": "../lexicon" }, { "path": "../warden" }],
+  "references": [
+    { "path": "../shared-types" },
+    { "path": "../database" },
+    { "path": "../lexicon" },
+    { "path": "../warden" }
+  ],
   "include": ["src/**/*.ts"]
 }
