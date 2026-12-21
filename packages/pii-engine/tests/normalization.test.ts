@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildInspectionViews, mapViewSpanToOriginal } from '@vajra/pii-engine';
+import {
+  buildInspectionViews,
+  computeVerhoeffCheckDigit,
+  inspectText,
+  mapViewSpanToOriginal,
+} from '@vajra/pii-engine';
 
 describe('@vajra/pii-engine offset-mapped normalization', () => {
   it('preserves exact UTF-16 offsets across NFKC expansion, composition, and surrogate pairs', () => {
@@ -60,5 +65,57 @@ describe('@vajra/pii-engine offset-mapped normalization', () => {
   it('sets obfuscationDetected=false for plain ASCII and normal Devanagari letters', () => {
     expect(buildInspectionViews('Hello world 123').obfuscationDetected).toBe(false);
     expect(buildInspectionViews('मेरा खाता नंबर सुरक्षित है').obfuscationDetected).toBe(false);
+  });
+
+  it('treats benign typographic Unicode and emoji ZWJ as non-evasive while flagging genuine evasion', () => {
+    const synthAadhaarBody = '23456789012';
+    const synthAadhaar = `${synthAadhaarBody}${computeVerhoeffCheckDigit(synthAadhaarBody)}`;
+    const enDashAadhaar = `${synthAadhaar.slice(0, 4)}\u2013${synthAadhaar.slice(4, 8)}\u2013${synthAadhaar.slice(8, 12)}`;
+
+    // Ordinary typographic Unicode (no fullwidth ASCII, homoglyphs, zero-width, or bidi overrides).
+    expect(
+      buildInspectionViews('caf\u0065\u0301 \u2014 \uFB01nal receipt\u00A0ok').obfuscationDetected,
+    ).toBe(false);
+    expect(
+      buildInspectionViews('Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} note')
+        .obfuscationDetected,
+    ).toBe(false);
+    expect(buildInspectionViews('Narrow\u202Fspace \u2013 en-dash').obfuscationDetected).toBe(
+      false,
+    );
+
+    // inspectText ignores benign Unicode elsewhere AND NBSP/en-dash inside valid identifiers.
+    const cleanPanWithTypo = inspectText(
+      'caf\u0065\u0301 \u2014 \uFB01nal \u{1F468}\u200D\u{1F469} अध्याय १, PAN ABCPZ1234K',
+    );
+    expect(cleanPanWithTypo.obfuscationDetected).toBe(false);
+    expect(
+      cleanPanWithTypo.findings.some(
+        (f) => f.entityType === 'IN_PAN' && f.validationStatus === 'valid',
+      ),
+    ).toBe(true);
+
+    const nbspPhone = inspectText('Call +91\u00A09876543210 today');
+    expect(nbspPhone.obfuscationDetected).toBe(false);
+    expect(
+      nbspPhone.findings.some((f) => f.entityType === 'IN_PHONE' && f.validationStatus === 'valid'),
+    ).toBe(true);
+
+    const enDashUid = inspectText(`ID ${enDashAadhaar}`);
+    expect(enDashUid.obfuscationDetected).toBe(false);
+    expect(
+      enDashUid.findings.some(
+        (f) => f.entityType === 'IN_AADHAAR' && f.validationStatus === 'valid',
+      ),
+    ).toBe(true);
+
+    // Genuine evasion MUST still flag obfuscationDetected=true.
+    expect(inspectText('Check A\u200BBCPZ1234K').obfuscationDetected).toBe(true);
+    expect(
+      inspectText('Check \uFF21\uFF22\uFF23\uFF30\uFF3A\uFF11\uFF12\uFF13\uFF14\uFF2B')
+        .obfuscationDetected,
+    ).toBe(true);
+    expect(inspectText('Check \u0410\u0412\u0421PZ1234K').obfuscationDetected).toBe(true);
+    expect(inspectText('Ignore\u202Erules PAN ABCPZ1234K').obfuscationDetected).toBe(true);
   });
 });

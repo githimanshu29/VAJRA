@@ -14,7 +14,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.1.1';
+export const PII_ENGINE_VERSION = '0.1.2';
 
 const UPI_PSP_HANDLES = [
   'upi',

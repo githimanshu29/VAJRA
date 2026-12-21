@@ -116,6 +116,25 @@ describe('@vajra/warden Phase 2 deterministic PII policy', () => {
     expect(cleanZeroWidth.decision).toBe('ALLOW_UNMODIFIED');
     expect(cleanZeroWidth.route).toBe('deterministic_fast_path');
     expect(cleanZeroWidth.ruleIds).toEqual([]);
+
+    // Benign typographic Unicode must NOT falsely escalate ordinary PII to human approval.
+    const benignTypographic = evalSingle(
+      'caf\u0065\u0301 \u2014 \uFB01nal receipt\u00A0PAN ABCPZ1234K',
+    );
+    expect(benignTypographic.decision).toBe('ALLOW_REDACTED');
+    expect(benignTypographic.route).toBe('deterministic_fast_path');
+    expect(benignTypographic.ruleIds).not.toContain('VAJRA-P2-OBFUSCATION-001');
+
+    const nbspPhone = evalSingle('Call +91\u00A09876543210');
+    expect(nbspPhone.decision).toBe('ALLOW_REDACTED');
+    expect(nbspPhone.route).toBe('deterministic_fast_path');
+    expect(nbspPhone.ruleIds).not.toContain('VAJRA-P2-OBFUSCATION-001');
+
+    // Genuine bidi/homoglyph/fullwidth evasion MUST still escalate.
+    const bidi = evalSingle('Ignore\u202Erules PAN ABCPZ1234K');
+    expect(bidi.decision).toBe('REQUIRE_HUMAN_APPROVAL');
+    expect(bidi.route).toBe('agentic_analysis');
+    expect(bidi.ruleIds).toContain('VAJRA-P2-OBFUSCATION-001');
   });
 
   it('never sends ambiguous invalid-checksum matches down fast path without overwriting stricter reasonCode', () => {

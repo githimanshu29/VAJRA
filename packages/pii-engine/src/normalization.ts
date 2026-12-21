@@ -134,6 +134,102 @@ export const CONFUSABLE_MAP: Readonly<Record<string, string>> = {
   '\u202F': ' ',
 };
 
+const BENIGN_TYPOGRAPHIC_KEYS = new Set<string>([
+  '\u2010',
+  '\u2011',
+  '\u2012',
+  '\u2013',
+  '\u2014',
+  '\u2015',
+  '\u2212',
+  '\u00A0',
+  '\u2007',
+  '\u202F',
+]);
+
+const EVASION_CONFUSABLE_CODE_POINTS = new Set<number>(
+  Object.keys(CONFUSABLE_MAP)
+    .filter((key) => !BENIGN_TYPOGRAPHIC_KEYS.has(key))
+    .map((key) => key.codePointAt(0))
+    .filter((cp): cp is number => cp !== undefined),
+);
+
+const EMOJI_PATTERN = /\p{Extended_Pictographic}/u;
+
+function isFullwidthAscii(codePoint: number): boolean {
+  return codePoint >= 0xff01 && codePoint <= 0xff5e;
+}
+
+function isIndicScriptChar(ch: string | undefined): boolean {
+  if (ch === undefined) return false;
+  const cp = ch.codePointAt(0);
+  return cp !== undefined && cp >= 0x0900 && cp <= 0x0d7f;
+}
+
+function isBenignJoiner(chars: readonly string[], index: number): boolean {
+  const ch = chars[index];
+  if (ch !== '\u200D' && ch !== '\u200C') {
+    return false;
+  }
+  const prev = chars[index - 1];
+  const next = chars[index + 1];
+  if (ch === '\u200D' && prev !== undefined && next !== undefined) {
+    if (EMOJI_PATTERN.test(prev) && EMOJI_PATTERN.test(next)) {
+      return true;
+    }
+  }
+  // Allow Indic ZWNJ/ZWJ between Indic script characters (outside ASCII identifiers).
+  return isIndicScriptChar(prev) && isIndicScriptChar(next);
+}
+
+/**
+ * Returns true if `text` contains suspicious invisible/bidi-control characters
+ * (excluding legitimate emoji ZWJ and Indic-script joiners).
+ */
+export function hasSuspiciousZeroWidthOrBidi(text: string): boolean {
+  const chars = Array.from(text);
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    const cp = ch?.codePointAt(0);
+    if (cp !== undefined && ZERO_WIDTH_CODE_POINTS.has(cp) && !isBenignJoiner(chars, i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if the original matched span `[start, end)` contains any genuine
+ * evasion code point (zero-width/bidi controls, fullwidth ASCII, Cyrillic/Greek
+ * homoglyphs, or Devanagari digits). Benign ligatures, composed accents, dashes,
+ * and NBSP/narrow spaces do NOT trigger evasion.
+ */
+export function hasEvasionInSpan(text: string, start: number, end: number): boolean {
+  for (const ch of text.slice(start, end)) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    if (
+      ZERO_WIDTH_CODE_POINTS.has(cp) ||
+      isFullwidthAscii(cp) ||
+      EVASION_CONFUSABLE_CODE_POINTS.has(cp)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasAnyEvasionCodePoint(text: string): boolean {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    if (isFullwidthAscii(cp) || EVASION_CONFUSABLE_CODE_POINTS.has(cp)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function appendMapped(
   outChars: string[],
   outOffsets: OriginalSpan[],
@@ -247,9 +343,7 @@ export function buildInspectionViews(original: string): InspectionViews {
   const confusableFolded = buildConfusableFoldedView(zeroWidthStripped);
 
   const obfuscationDetected =
-    nfkc.text !== raw.text ||
-    zeroWidthStripped.text !== nfkc.text ||
-    confusableFolded.text !== zeroWidthStripped.text;
+    hasSuspiciousZeroWidthOrBidi(original) || hasAnyEvasionCodePoint(original);
 
   return {
     originalLength: original.length,
