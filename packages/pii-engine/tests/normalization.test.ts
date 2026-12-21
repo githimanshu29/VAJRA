@@ -10,7 +10,8 @@ describe('@vajra/pii-engine offset-mapped normalization', () => {
   it('preserves exact UTF-16 offsets across NFKC expansion, composition, and surrogate pairs', () => {
     const input = 'ﬁ e\u0301 😀 \uFF21\uFF22';
     const { views, obfuscationDetected } = buildInspectionViews(input);
-    expect(obfuscationDetected).toBe(true);
+    // Standalone fullwidth / ligature / combining mark is NOT a suspicious evasion signal.
+    expect(obfuscationDetected).toBe(false);
 
     const nfkc = views.find((v) => v.id === 'nfkc');
     expect(nfkc).toBeDefined();
@@ -109,12 +110,13 @@ describe('@vajra/pii-engine offset-mapped normalization', () => {
       ),
     ).toBe(true);
 
-    // Genuine evasion MUST still flag obfuscationDetected=true.
+    // Genuine evasion MUST still flag obfuscationDetected=true; standalone fullwidth sets signal only.
     expect(inspectText('Check A\u200BBCPZ1234K').obfuscationDetected).toBe(true);
-    expect(
-      inspectText('Check \uFF21\uFF22\uFF23\uFF30\uFF3A\uFF11\uFF12\uFF13\uFF14\uFF2B')
-        .obfuscationDetected,
-    ).toBe(true);
+    const fullwidthPan = inspectText(
+      'Check \uFF21\uFF22\uFF23\uFF30\uFF3A\uFF11\uFF12\uFF13\uFF14\uFF2B',
+    );
+    expect(fullwidthPan.obfuscationDetected).toBe(false);
+    expect(fullwidthPan.findings[0]?.obfuscation?.fullwidthNormalization).toBe(true);
     expect(inspectText('Check \u0410\u0412\u0421PZ1234K').obfuscationDetected).toBe(true);
     expect(inspectText('Ignore\u202Erules PAN ABCPZ1234K').obfuscationDetected).toBe(true);
   });

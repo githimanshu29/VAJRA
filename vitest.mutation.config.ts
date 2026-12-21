@@ -13,6 +13,8 @@ export default defineConfig({
       '@vajra/pii-engine': path.resolve(rootDir, 'packages/pii-engine/src/index.ts'),
       '@vajra/vault': path.resolve(rootDir, 'packages/vault/src/index.ts'),
       '@vajra/warden': path.resolve(rootDir, 'packages/warden/src/index.ts'),
+      '@vajra/lexicon': path.resolve(rootDir, 'packages/lexicon/src/index.ts'),
+      '@vajra/cortex': path.resolve(rootDir, 'packages/cortex/src/index.ts'),
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
@@ -26,8 +28,16 @@ export default defineConfig({
       'packages/warden/tests/**/*.test.ts',
       'packages/pii-engine/tests/**/*.test.ts',
       'packages/vault/tests/**/*.test.ts',
+      'packages/auth/tests/approval-token.test.ts',
+      'packages/cortex/tests/**/*.test.ts',
       'packages/shieldbench/tests/ec-0002.test.ts',
     ],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/*.integration.test.ts',
+      // Spawns compiled dist/inspection-worker.js (not Stryker-instrumented src/).
+      'packages/pii-engine/tests/perf-and-pool.test.ts',
+    ],
   },
 });

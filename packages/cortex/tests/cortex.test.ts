@@ -362,7 +362,7 @@ describe('@vajra/cortex Slice 4A', () => {
         },
       });
 
-    // 1. Invalid agent output -> BLOCK.
+    // 1. Persistent invalid agent output -> escalates to REQUIRE_HUMAN_APPROVAL (Task 6).
     const badOutputAdapter: CortexModelAdapter = {
       ...createDeterministicCortexAdapter(),
       runRiskAssessor: () =>
@@ -375,7 +375,7 @@ describe('@vajra/cortex Slice 4A', () => {
     });
     expect(rBad.failedClosed).toBe(true);
     expect(rBad.failureReason).toBe('invalid_agent_output');
-    expect(rBad.finalDecision).toBe('BLOCK');
+    expect(rBad.finalDecision).toBe('REQUIRE_HUMAN_APPROVAL');
 
     // 2. Forged citation hash -> BLOCK.
     const forgedCiteAdapter: CortexModelAdapter = {

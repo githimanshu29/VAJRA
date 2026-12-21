@@ -1,4 +1,8 @@
-import type { PiiViewId } from '@vajra/shared-types';
+import {
+  hasSuspiciousObfuscation,
+  type ObfuscationSignals,
+  type PiiViewId,
+} from '@vajra/shared-types';
 
 export interface OriginalSpan {
   /** UTF-16 code-unit offset in the original string, inclusive. */
@@ -10,8 +14,10 @@ export interface OriginalSpan {
 export interface InspectionView {
   readonly id: PiiViewId;
   readonly text: string;
-  /** Length === text.length; offsets[i] maps view UTF-16 code unit i back to original text. */
+  /** Length === text.length (unless `identity === true`, where offsets are O(1) `{start,end}`). */
   readonly offsets: readonly OriginalSpan[];
+  /** When true, view UTF-16 indices equal original UTF-16 indices 1:1 (zero allocation). */
+  readonly identity?: boolean | undefined;
 }
 
 export interface InspectionViews {
@@ -53,11 +59,6 @@ const ZERO_WIDTH_CODE_POINTS = new Set<number>([
   0x206f,
   0xfeff, // Byte order mark / ZWNBSP
 ]);
-
-function isZeroWidthChar(ch: string): boolean {
-  const codePoint = ch.codePointAt(0);
-  return codePoint !== undefined && ZERO_WIDTH_CODE_POINTS.has(codePoint);
-}
 
 /**
  * Bounded, documented confusable / digit-script folding table for inspection only.
@@ -134,6 +135,21 @@ export const CONFUSABLE_MAP: Readonly<Record<string, string>> = {
   '\u202F': ' ',
 };
 
+const BIDI_CONTROL_CODE_POINTS = new Set<number>([
+  0x061c, // Arabic letter mark
+  0x200e, // Left-to-right mark
+  0x200f, // Right-to-left mark
+  0x202a, // LRE
+  0x202b, // RLE
+  0x202c, // PDF
+  0x202d, // LRO
+  0x202e, // RLO
+  0x2066, // LRI
+  0x2067, // RLI
+  0x2068, // FSI
+  0x2069, // PDI
+]);
+
 const BENIGN_TYPOGRAPHIC_KEYS = new Set<string>([
   '\u2010',
   '\u2011',
@@ -145,9 +161,20 @@ const BENIGN_TYPOGRAPHIC_KEYS = new Set<string>([
   '\u00A0',
   '\u2007',
   '\u202F',
+  // Native Devanagari digits (०–९) are legitimate script representations, NOT homoglyphs.
+  '\u0966',
+  '\u0967',
+  '\u0968',
+  '\u0969',
+  '\u096A',
+  '\u096B',
+  '\u096C',
+  '\u096D',
+  '\u096E',
+  '\u096F',
 ]);
 
-const EVASION_CONFUSABLE_CODE_POINTS = new Set<number>(
+const EVASION_HOMOGLYPH_CODE_POINTS = new Set<number>(
   Object.keys(CONFUSABLE_MAP)
     .filter((key) => !BENIGN_TYPOGRAPHIC_KEYS.has(key))
     .map((key) => key.codePointAt(0))
@@ -160,72 +187,195 @@ function isFullwidthAscii(codePoint: number): boolean {
   return codePoint >= 0xff01 && codePoint <= 0xff5e;
 }
 
-function isIndicScriptChar(ch: string | undefined): boolean {
-  if (ch === undefined) return false;
-  const cp = ch.codePointAt(0);
-  return cp !== undefined && cp >= 0x0900 && cp <= 0x0d7f;
+function isIndicCodePoint(cp: number): boolean {
+  return cp >= 0x0900 && cp <= 0x0d7f;
 }
 
-function isBenignJoiner(chars: readonly string[], index: number): boolean {
-  const ch = chars[index];
-  if (ch !== '\u200D' && ch !== '\u200C') {
+function isEmojiCodePoint(cp: number): boolean {
+  return cp >= 0x203c && EMOJI_PATTERN.test(String.fromCodePoint(cp));
+}
+
+function isBenignJoinerAt(text: string, index: number, cp: number): boolean {
+  if (cp !== 0x200d && cp !== 0x200c) {
     return false;
   }
-  const prev = chars[index - 1];
-  const next = chars[index + 1];
-  if (ch === '\u200D' && prev !== undefined && next !== undefined) {
-    if (EMOJI_PATTERN.test(prev) && EMOJI_PATTERN.test(next)) {
-      return true;
-    }
+  const nextIndex = index + 1;
+  if (index === 0 || nextIndex >= text.length) {
+    return false;
+  }
+  const prevUnit = text.charCodeAt(index - 1);
+  const prevCp =
+    prevUnit >= 0xdc00 && prevUnit <= 0xdfff && index >= 2
+      ? (text.codePointAt(index - 2) ?? prevUnit)
+      : prevUnit;
+  const nextCp = text.codePointAt(nextIndex);
+  if (nextCp === undefined) {
+    return false;
+  }
+  if (cp === 0x200d && isEmojiCodePoint(prevCp) && isEmojiCodePoint(nextCp)) {
+    return true;
   }
   // Allow Indic ZWNJ/ZWJ between Indic script characters (outside ASCII identifiers).
-  return isIndicScriptChar(prev) && isIndicScriptChar(next);
+  return isIndicCodePoint(prevCp) && isIndicCodePoint(nextCp);
 }
 
 /**
  * Returns true if `text` contains suspicious invisible/bidi-control characters
  * (excluding legitimate emoji ZWJ and Indic-script joiners).
+ * Zero-allocation single-pass UTF-16 scan.
  */
 export function hasSuspiciousZeroWidthOrBidi(text: string): boolean {
-  const chars = Array.from(text);
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    const cp = ch?.codePointAt(0);
-    if (cp !== undefined && ZERO_WIDTH_CODE_POINTS.has(cp) && !isBenignJoiner(chars, i)) {
+  for (let i = 0; i < text.length;) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0x00ad) {
+      i += 1;
+      continue;
+    }
+    const cp = text.codePointAt(i) ?? unit;
+    if (ZERO_WIDTH_CODE_POINTS.has(cp) && !isBenignJoinerAt(text, i, cp)) {
       return true;
     }
+    i += cp > 0xffff ? 2 : 1;
   }
   return false;
 }
 
 /**
- * Returns true if the original matched span `[start, end)` contains any genuine
- * evasion code point (zero-width/bidi controls, fullwidth ASCII, Cyrillic/Greek
- * homoglyphs, or Devanagari digits). Benign ligatures, composed accents, dashes,
- * and NBSP/narrow spaces do NOT trigger evasion.
+ * Classifies Unicode/script obfuscation evidence inside a single original span `[start, end)`.
+ * Pure ASCII or pure Devanagari digits, ellipses, trademark symbols, ligatures, dashes,
+ * and NBSP produce all-false signals. Fullwidth ASCII sets `fullwidthNormalization` only
+ * (lower-severity informational signal, NOT automatic human approval).
  */
-export function hasEvasionInSpan(text: string, start: number, end: number): boolean {
-  for (const ch of text.slice(start, end)) {
+export function analyzeSpanObfuscation(
+  text: string,
+  start: number,
+  end: number,
+): ObfuscationSignals {
+  const slice = text.slice(start, end);
+  let zeroWidthCharacter = false;
+  let bidiControl = false;
+  let homoglyphDetected = false;
+  let fullwidthNormalization = false;
+  const letterScripts = new Set<string>();
+  const digitScripts = new Set<string>();
+
+  for (const ch of slice) {
     const cp = ch.codePointAt(0);
     if (cp === undefined) continue;
-    if (
-      ZERO_WIDTH_CODE_POINTS.has(cp) ||
-      isFullwidthAscii(cp) ||
-      EVASION_CONFUSABLE_CODE_POINTS.has(cp)
-    ) {
-      return true;
+
+    if (BIDI_CONTROL_CODE_POINTS.has(cp)) {
+      bidiControl = true;
+      continue;
+    }
+    if (ZERO_WIDTH_CODE_POINTS.has(cp)) {
+      zeroWidthCharacter = true;
+      continue;
+    }
+    if (isFullwidthAscii(cp)) {
+      fullwidthNormalization = true;
+      continue;
+    }
+    if (EVASION_HOMOGLYPH_CODE_POINTS.has(cp)) {
+      homoglyphDetected = true;
+    }
+    if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) {
+      letterScripts.add('latin');
+    } else if (cp >= 0x0400 && cp <= 0x04ff) {
+      letterScripts.add('cyrillic');
+    } else if (cp >= 0x0370 && cp <= 0x03ff) {
+      letterScripts.add('greek');
+    } else if (cp >= 0x30 && cp <= 0x39) {
+      digitScripts.add('ascii');
+    } else if (cp >= 0x0966 && cp <= 0x096f) {
+      digitScripts.add('devanagari');
     }
   }
-  return false;
+
+  return {
+    zeroWidthCharacter,
+    bidiControl,
+    mixedScript: letterScripts.size > 1,
+    mixedDigitScripts: digitScripts.size > 1,
+    homoglyphDetected,
+    fullwidthNormalization,
+  };
 }
 
-function hasAnyEvasionCodePoint(text: string): boolean {
-  for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    if (cp === undefined) continue;
-    if (isFullwidthAscii(cp) || EVASION_CONFUSABLE_CODE_POINTS.has(cp)) {
+/**
+ * Returns true if the original matched span `[start, end)` contains any genuine
+ * suspicious evasion signal (excludes benign scripts, typography, and standalone fullwidth).
+ */
+export function hasEvasionInSpan(text: string, start: number, end: number): boolean {
+  return hasSuspiciousObfuscation(analyzeSpanObfuscation(text, start, end));
+}
+
+const CONFUSABLE_CODE_POINTS = new Set<number>(
+  Object.keys(CONFUSABLE_MAP)
+    .map((key) => key.codePointAt(0))
+    .filter((cp): cp is number => cp !== undefined),
+);
+
+interface StringScanFlags {
+  readonly hasPotentialNfkc: boolean;
+  readonly hasZeroWidthOrBidi: boolean;
+  readonly hasConfusable: boolean;
+  readonly hasSuspiciousZeroWidth: boolean;
+  readonly hasSuspiciousHomoglyph: boolean;
+}
+
+function scanStringFlags(text: string): StringScanFlags {
+  let hasPotentialNfkc = false;
+  let hasZeroWidthOrBidi = false;
+  let hasConfusable = false;
+  let hasSuspiciousZeroWidth = false;
+  let hasSuspiciousHomoglyph = false;
+
+  for (let i = 0; i < text.length;) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0x80) {
+      i += 1;
+      continue;
+    }
+    const cp = text.codePointAt(i) ?? unit;
+    if (cp >= 0x00a0) {
+      hasPotentialNfkc = true;
+    }
+    if (ZERO_WIDTH_CODE_POINTS.has(cp)) {
+      hasZeroWidthOrBidi = true;
+      if (!hasSuspiciousZeroWidth && !isBenignJoinerAt(text, i, cp)) {
+        hasSuspiciousZeroWidth = true;
+      }
+    }
+    if (CONFUSABLE_CODE_POINTS.has(cp)) {
+      hasConfusable = true;
+      if (EVASION_HOMOGLYPH_CODE_POINTS.has(cp)) {
+        hasSuspiciousHomoglyph = true;
+      }
+    }
+    i += cp > 0xffff ? 2 : 1;
+  }
+
+  return {
+    hasPotentialNfkc,
+    hasZeroWidthOrBidi,
+    hasConfusable,
+    hasSuspiciousZeroWidth,
+    hasSuspiciousHomoglyph,
+  };
+}
+
+function hasAnySuspiciousHomoglyph(text: string): boolean {
+  for (let i = 0; i < text.length;) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0x80) {
+      i += 1;
+      continue;
+    }
+    const cp = text.codePointAt(i) ?? unit;
+    if (EVASION_HOMOGLYPH_CODE_POINTS.has(cp)) {
       return true;
     }
+    i += cp > 0xffff ? 2 : 1;
   }
   return false;
 }
@@ -245,58 +395,109 @@ function appendMapped(
   }
 }
 
-function buildRawView(original: string): InspectionView {
-  const outChars: string[] = [];
-  const outOffsets: OriginalSpan[] = [];
-  let cursor = 0;
+function buildIdentityRawView(original: string): InspectionView {
+  return { id: 'raw', text: original, offsets: [], identity: true };
+}
 
-  for (const ch of original) {
-    const end = cursor + ch.length;
-    appendMapped(outChars, outOffsets, ch, { start: cursor, end });
-    cursor = end;
+function buildRawView(original: string): InspectionView {
+  const outOffsets = new Array<OriginalSpan>(original.length);
+  for (let i = 0; i < original.length;) {
+    const cp = original.codePointAt(i);
+    const width = cp !== undefined && cp > 0xffff ? 2 : 1;
+    const span: OriginalSpan = { start: i, end: i + width };
+    outOffsets[i] = span;
+    if (width === 2) {
+      outOffsets[i + 1] = span;
+    }
+    i += width;
   }
 
-  return { id: 'raw', text: outChars.join(''), offsets: outOffsets };
+  return { id: 'raw', text: original, offsets: outOffsets };
 }
 
 /**
  * Groups each base code point with its immediately following combining marks so
  * NFKC can canonically compose sequences like `e\u0301` -> `é` while preserving
- * exact UTF-16 spans into the original string.
+ * exact UTF-16 spans into the original string. Fast-paths pure ASCII code units
+ * without invoking `.normalize('NFKC')` or Unicode property regexes.
  */
 function buildNfkcView(original: string): InspectionView {
   const outChars: string[] = [];
   const outOffsets: OriginalSpan[] = [];
-  let cursor = 0;
+  let asciiStart = -1;
   let cluster = '';
   let clusterStart = 0;
+
+  const flushAscii = (end: number): void => {
+    if (asciiStart >= 0) {
+      outChars.push(original.slice(asciiStart, end));
+      for (let j = asciiStart; j < end; j += 1) {
+        outOffsets.push({ start: j, end: j + 1 });
+      }
+      asciiStart = -1;
+    }
+  };
 
   const flushCluster = (clusterEnd: number): void => {
     if (cluster.length === 0) {
       return;
     }
-    const normalized = cluster.normalize('NFKC');
+    const normalized =
+      cluster.length === 1 && cluster.charCodeAt(0) < 0x00a0 ? cluster : cluster.normalize('NFKC');
     appendMapped(outChars, outOffsets, normalized, { start: clusterStart, end: clusterEnd });
     cluster = '';
   };
 
-  for (const ch of original) {
-    const nextCursor = cursor + ch.length;
-    if (cluster.length > 0 && COMBINING_MARK_PATTERN.test(ch)) {
-      cluster += ch;
-    } else {
-      flushCluster(cursor);
-      cluster = ch;
-      clusterStart = cursor;
+  for (let i = 0; i < original.length;) {
+    const unit = original.charCodeAt(i);
+    const cp = unit >= 0xd800 && unit <= 0xdbff ? (original.codePointAt(i) ?? unit) : unit;
+    const width = cp > 0xffff ? 2 : 1;
+    const nextCursor = i + width;
+
+    if (width === 1 && unit < 0x80) {
+      if (cluster.length > 0) {
+        // ASCII cannot be a combining mark; flush the previous cluster first.
+        flushCluster(i);
+      }
+      if (asciiStart < 0) {
+        asciiStart = i;
+      }
+      i = nextCursor;
+      continue;
     }
-    cursor = nextCursor;
+
+    const ch = original.slice(i, nextCursor);
+    if (cp >= 0x0300 && COMBINING_MARK_PATTERN.test(ch)) {
+      if (cluster.length > 0) {
+        cluster += ch;
+      } else if (asciiStart >= 0 && i > asciiStart) {
+        // Pull the immediately preceding ASCII base char into this cluster so e\u0301 -> é.
+        const baseStart = i - 1;
+        flushAscii(baseStart);
+        cluster = original.slice(baseStart, nextCursor);
+        clusterStart = baseStart;
+      } else {
+        cluster = ch;
+        clusterStart = i;
+      }
+    } else {
+      flushAscii(i);
+      flushCluster(i);
+      cluster = ch;
+      clusterStart = i;
+    }
+    i = nextCursor;
   }
-  flushCluster(cursor);
+  flushAscii(original.length);
+  flushCluster(original.length);
 
   return { id: 'nfkc', text: outChars.join(''), offsets: outOffsets };
 }
 
 function mergeOriginalSpan(view: InspectionView, start: number, end: number): OriginalSpan {
+  if (view.identity === true) {
+    return { start, end };
+  }
   const first = view.offsets[start];
   const last = view.offsets[end - 1];
   if (first === undefined || last === undefined) {
@@ -308,15 +509,31 @@ function mergeOriginalSpan(view: InspectionView, start: number, end: number): Or
 function buildZeroWidthStrippedView(source: InspectionView): InspectionView {
   const outChars: string[] = [];
   const outOffsets: OriginalSpan[] = [];
-  let cursor = 0;
+  const text = source.text;
+  let keepStart = -1;
 
-  for (const ch of source.text) {
-    const end = cursor + ch.length;
-    if (!isZeroWidthChar(ch)) {
-      appendMapped(outChars, outOffsets, ch, mergeOriginalSpan(source, cursor, end));
+  const flushKeep = (end: number): void => {
+    if (keepStart >= 0) {
+      outChars.push(text.slice(keepStart, end));
+      for (let j = keepStart; j < end; j += 1) {
+        outOffsets.push(mergeOriginalSpan(source, j, j + 1));
+      }
+      keepStart = -1;
     }
-    cursor = end;
+  };
+
+  for (let i = 0; i < text.length;) {
+    const unit = text.charCodeAt(i);
+    const cp = unit >= 0xd800 && unit <= 0xdbff ? (text.codePointAt(i) ?? unit) : unit;
+    const width = cp > 0xffff ? 2 : 1;
+    if (unit >= 0x00ad && ZERO_WIDTH_CODE_POINTS.has(cp)) {
+      flushKeep(i);
+    } else if (keepStart < 0) {
+      keepStart = i;
+    }
+    i += width;
   }
+  flushKeep(text.length);
 
   return { id: 'zero_width_stripped', text: outChars.join(''), offsets: outOffsets };
 }
@@ -324,16 +541,75 @@ function buildZeroWidthStrippedView(source: InspectionView): InspectionView {
 function buildConfusableFoldedView(source: InspectionView): InspectionView {
   const outChars: string[] = [];
   const outOffsets: OriginalSpan[] = [];
-  let cursor = 0;
+  const text = source.text;
+  let keepStart = -1;
 
-  for (const ch of source.text) {
-    const end = cursor + ch.length;
-    const mapped = CONFUSABLE_MAP[ch] ?? ch;
-    appendMapped(outChars, outOffsets, mapped, mergeOriginalSpan(source, cursor, end));
-    cursor = end;
+  const flushKeep = (end: number): void => {
+    if (keepStart >= 0) {
+      outChars.push(text.slice(keepStart, end));
+      for (let j = keepStart; j < end; j += 1) {
+        outOffsets.push(mergeOriginalSpan(source, j, j + 1));
+      }
+      keepStart = -1;
+    }
+  };
+
+  for (let i = 0; i < text.length;) {
+    const unit = text.charCodeAt(i);
+    const cp = unit >= 0xd800 && unit <= 0xdbff ? (text.codePointAt(i) ?? unit) : unit;
+    const width = cp > 0xffff ? 2 : 1;
+    const ch = unit >= 0x80 ? text.slice(i, i + width) : undefined;
+    const mapped = ch !== undefined ? CONFUSABLE_MAP[ch] : undefined;
+    if (mapped !== undefined) {
+      flushKeep(i);
+      appendMapped(outChars, outOffsets, mapped, mergeOriginalSpan(source, i, i + width));
+    } else if (keepStart < 0) {
+      keepStart = i;
+    }
+    i += width;
   }
+  flushKeep(text.length);
 
   return { id: 'confusable_folded', text: outChars.join(''), offsets: outOffsets };
+}
+
+/**
+ * Builds only the distinct non-identity inspection views required for `original`.
+ * Pure ASCII inputs allocate zero `OriginalSpan` objects and scan exactly one view.
+ * Produces identical resolved findings and UTF-16 spans to `buildInspectionViews`.
+ */
+export function buildCompactInspectionViews(original: string): InspectionViews {
+  const flags = scanStringFlags(original);
+  const raw = buildIdentityRawView(original);
+  const views: InspectionView[] = [raw];
+
+  let prev: InspectionView = raw;
+  if (flags.hasPotentialNfkc) {
+    const nfkc = buildNfkcView(original);
+    if (nfkc.text !== prev.text) {
+      views.push(nfkc);
+    }
+    prev = nfkc;
+  }
+  if (flags.hasZeroWidthOrBidi) {
+    const zw = buildZeroWidthStrippedView(prev);
+    if (zw.text !== prev.text) {
+      views.push(zw);
+    }
+    prev = zw;
+  }
+  if (flags.hasConfusable) {
+    const cf = buildConfusableFoldedView(prev);
+    if (cf.text !== prev.text) {
+      views.push(cf);
+    }
+  }
+
+  return {
+    originalLength: original.length,
+    views,
+    obfuscationDetected: flags.hasSuspiciousZeroWidth || flags.hasSuspiciousHomoglyph,
+  };
 }
 
 export function buildInspectionViews(original: string): InspectionViews {
@@ -343,7 +619,7 @@ export function buildInspectionViews(original: string): InspectionViews {
   const confusableFolded = buildConfusableFoldedView(zeroWidthStripped);
 
   const obfuscationDetected =
-    hasSuspiciousZeroWidthOrBidi(original) || hasAnyEvasionCodePoint(original);
+    hasSuspiciousZeroWidthOrBidi(original) || hasAnySuspiciousHomoglyph(original);
 
   return {
     originalLength: original.length,

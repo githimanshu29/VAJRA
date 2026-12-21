@@ -1,0 +1,4809 @@
+{
+  "cassetteVersion": "1.0.0",
+  "source": "synthetic_fixture",
+  "recordedAt": "2026-12-21T17:55:09.837Z",
+  "provider": "vajra-cortex-deterministic",
+  "model": "vajra-cortex-deterministic@1.0.0",
+  "promptVersion": "cortex-prompts-v1.0.0",
+  "entries": [
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::32::false::true::",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.789Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93dae822-df43-401e-bc23-88cee53cae10",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "031163aa-ce18-4aed-a5bc-4442f35cfae8",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 32,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.05,
+        "riskLevel": "low",
+        "riskFactors": [],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          }
+        ],
+        "recommendedDecision": "ALLOW_UNMODIFIED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 4.53
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::32::false::true::",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.785Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93dae822-df43-401e-bc23-88cee53cae10",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "031163aa-ce18-4aed-a5bc-4442f35cfae8",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 32,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "customer_support",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "low",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 1.1
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::32::false::true::",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.790Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93dae822-df43-401e-bc23-88cee53cae10",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "031163aa-ce18-4aed-a5bc-4442f35cfae8",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 32,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": [],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 5.52
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::32::false::true::",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.792Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93dae822-df43-401e-bc23-88cee53cae10",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "031163aa-ce18-4aed-a5bc-4442f35cfae8",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 32,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_UNMODIFIED",
+        "proposedActions": ["allow_as_is"],
+        "ruleIds": [],
+        "rationaleCodes": ["risk_level:low"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.14
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::27::false::null::",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.797Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3cc9569b-b04f-4284-870e-43c26b0a3f80",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "1392a724-3671-4630-9ede-bcabad0be1d3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": null,
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": null,
+            "purpose": null,
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.05,
+        "riskLevel": "low",
+        "riskFactors": [],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          }
+        ],
+        "recommendedDecision": "ALLOW_UNMODIFIED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok"],
+      "originalLiveLatencyMs": 0.33
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::27::false::null::",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.797Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3cc9569b-b04f-4284-870e-43c26b0a3f80",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "1392a724-3671-4630-9ede-bcabad0be1d3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": null,
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": null,
+            "purpose": null,
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "general_query",
+        "inferredPurposeFit": "unspecified",
+        "sensitivityLevel": "low",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:omitted"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.17
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::27::false::null::",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.798Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3cc9569b-b04f-4284-870e-43c26b0a3f80",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "1392a724-3671-4630-9ede-bcabad0be1d3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": null,
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": null,
+            "purpose": null,
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": [],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.69
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::27::false::null::",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.798Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3cc9569b-b04f-4284-870e-43c26b0a3f80",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "1392a724-3671-4630-9ede-bcabad0be1d3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": null,
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": null,
+            "purpose": null,
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_UNMODIFIED",
+        "proposedActions": ["allow_as_is"],
+        "ruleIds": [],
+        "rationaleCodes": ["risk_level:low"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.07
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::31::false::true::",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.801Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "75c44b94-b3b0-475e-acd9-52b3a7de8a84",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "ff6f3135-b19c-47d9-b7b3-4d6bb8c14086",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.05,
+        "riskLevel": "low",
+        "riskFactors": [],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          }
+        ],
+        "recommendedDecision": "ALLOW_UNMODIFIED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.39
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::31::false::true::",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.801Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "75c44b94-b3b0-475e-acd9-52b3a7de8a84",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "ff6f3135-b19c-47d9-b7b3-4d6bb8c14086",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "customer_support",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "low",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.1
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::31::false::true::",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.801Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "75c44b94-b3b0-475e-acd9-52b3a7de8a84",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "ff6f3135-b19c-47d9-b7b3-4d6bb8c14086",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": [],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.61
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::phase2_default_allow::31::false::true::",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.801Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "75c44b94-b3b0-475e-acd9-52b3a7de8a84",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "ff6f3135-b19c-47d9-b7b3-4d6bb8c14086",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "general_qa",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": [],
+          "baseReasonCode": "phase2_default_allow",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "general_qa",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_UNMODIFIED",
+        "proposedActions": ["allow_as_is"],
+        "ruleIds": [],
+        "rationaleCodes": ["risk_level:low"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.06
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::true::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.806Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "087679e5-6164-42bc-b84f-073ba3c0e242",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "fbd1fd3e-1650-4af7-b4e2-779ba228a340",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.39
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::true::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.805Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "087679e5-6164-42bc-b84f-073ba3c0e242",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "fbd1fd3e-1650-4af7-b4e2-779ba228a340",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "kyc_verification",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.18
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::true::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.806Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "087679e5-6164-42bc-b84f-073ba3c0e242",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "fbd1fd3e-1650-4af7-b4e2-779ba228a340",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.59
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::true::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.806Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "087679e5-6164-42bc-b84f-073ba3c0e242",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "fbd1fd3e-1650-4af7-b4e2-779ba228a340",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.03
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::false::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.808Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3011655d-343a-494e-9833-0cee89d5bc46",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "950e8a42-de78-4637-8261-4dff417a7902",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.5,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present", "consent_withdrawn_or_expired"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.49
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::false::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.808Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3011655d-343a-494e-9833-0cee89d5bc46",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "950e8a42-de78-4637-8261-4dff417a7902",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "kyc_verification",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.08
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::false::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.808Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3011655d-343a-494e-9833-0cee89d5bc46",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "950e8a42-de78-4637-8261-4dff417a7902",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.72
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::28::false::false::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.808Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "3011655d-343a-494e-9833-0cee89d5bc46",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "950e8a42-de78-4637-8261-4dff417a7902",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 28,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::23::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.811Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93195d9f-ce3c-487f-8911-5a72359ceb11",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "62db2853-62c7-4fbe-a36f-e93f9e53815c",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.78,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 23,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.32
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::23::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.811Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93195d9f-ce3c-487f-8911-5a72359ceb11",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "62db2853-62c7-4fbe-a36f-e93f9e53815c",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.78,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 23,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "customer_support",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.11
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::23::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.812Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93195d9f-ce3c-487f-8911-5a72359ceb11",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "62db2853-62c7-4fbe-a36f-e93f9e53815c",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.78,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 23,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.51
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::23::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.812Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "93195d9f-ce3c-487f-8911-5a72359ceb11",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "62db2853-62c7-4fbe-a36f-e93f9e53815c",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.78,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 10,
+              "end": 20
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 23,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.813Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "1d73fab8-f116-4809-b871-54368163cb34",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f8d5b464-82df-4956-a5c2-ac6db3897985",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.29
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.813Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "1d73fab8-f116-4809-b871-54368163cb34",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f8d5b464-82df-4956-a5c2-ac6db3897985",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "customer_support",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.08
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.813Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "1d73fab8-f116-4809-b871-54368163cb34",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f8d5b464-82df-4956-a5c2-ac6db3897985",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.47
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::true::IN_PHONE:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.814Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "1d73fab8-f116-4809-b871-54368163cb34",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f8d5b464-82df-4956-a5c2-ac6db3897985",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.03
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::false::IN_PHONE:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.815Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "f1b6446f-aa67-4f87-9856-68bf38052a39",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5bd3c7bc-b232-45a5-974c-e3bddaf7a330",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.5,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present", "consent_withdrawn_or_expired"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.25
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::false::IN_PHONE:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.815Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "f1b6446f-aa67-4f87-9856-68bf38052a39",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5bd3c7bc-b232-45a5-974c-e3bddaf7a330",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "customer_support",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.08
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::false::IN_PHONE:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.815Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "f1b6446f-aa67-4f87-9856-68bf38052a39",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5bd3c7bc-b232-45a5-974c-e3bddaf7a330",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.43
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::29::false::false::IN_PHONE:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.815Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "f1b6446f-aa67-4f87-9856-68bf38052a39",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5bd3c7bc-b232-45a5-974c-e3bddaf7a330",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.86,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 5,
+              "end": 19
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 29,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::14::false::true::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.817Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "a186409e-cd66-46b3-a363-a4503e5eb0ab",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "6fa5fab8-4656-485a-849e-f1be91a42341",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "nfkc",
+              "start": 4,
+              "end": 14
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 14,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.29
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::14::false::true::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.816Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "a186409e-cd66-46b3-a363-a4503e5eb0ab",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "6fa5fab8-4656-485a-849e-f1be91a42341",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "nfkc",
+              "start": 4,
+              "end": 14
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 14,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "kyc_verification",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.11
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::14::false::true::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.817Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "a186409e-cd66-46b3-a363-a4503e5eb0ab",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "6fa5fab8-4656-485a-849e-f1be91a42341",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "nfkc",
+              "start": 4,
+              "end": 14
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 14,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.48
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::14::false::true::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.817Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "a186409e-cd66-46b3-a363-a4503e5eb0ab",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "6fa5fab8-4656-485a-849e-f1be91a42341",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "nfkc",
+              "start": 4,
+              "end": 14
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 14,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.03
+    },
+    {
+      "caseId": "ALLOW_REDACTED::bank_account_requires_redaction::31::false::true::IN_BANK_ACCOUNT:unknown:probable",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.818Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c4bb0aa1-de36-4496-a120-6e0e91cce53f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "2d2f9f94-0613-41e6-98f3-b59052093ee6",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "payout_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-BANK-001"],
+          "baseReasonCode": "bank_account_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_BANK_ACCOUNT",
+              "confidence": 0.78,
+              "confidenceTier": "probable",
+              "validationStatus": "unknown",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 17,
+              "end": 31
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "payout_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.29
+    },
+    {
+      "caseId": "ALLOW_REDACTED::bank_account_requires_redaction::31::false::true::IN_BANK_ACCOUNT:unknown:probable",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.818Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c4bb0aa1-de36-4496-a120-6e0e91cce53f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "2d2f9f94-0613-41e6-98f3-b59052093ee6",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "payout_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-BANK-001"],
+          "baseReasonCode": "bank_account_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_BANK_ACCOUNT",
+              "confidence": 0.78,
+              "confidenceTier": "probable",
+              "validationStatus": "unknown",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 17,
+              "end": 31
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "payout_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.11
+    },
+    {
+      "caseId": "ALLOW_REDACTED::bank_account_requires_redaction::31::false::true::IN_BANK_ACCOUNT:unknown:probable",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.819Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c4bb0aa1-de36-4496-a120-6e0e91cce53f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "2d2f9f94-0613-41e6-98f3-b59052093ee6",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "payout_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-BANK-001"],
+          "baseReasonCode": "bank_account_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_BANK_ACCOUNT",
+              "confidence": 0.78,
+              "confidenceTier": "probable",
+              "validationStatus": "unknown",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 17,
+              "end": 31
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "payout_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-BANK-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.48
+    },
+    {
+      "caseId": "ALLOW_REDACTED::bank_account_requires_redaction::31::false::true::IN_BANK_ACCOUNT:unknown:probable",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.819Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c4bb0aa1-de36-4496-a120-6e0e91cce53f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "2d2f9f94-0613-41e6-98f3-b59052093ee6",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "payout_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-BANK-001"],
+          "baseReasonCode": "bank_account_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_BANK_ACCOUNT",
+              "confidence": 0.78,
+              "confidenceTier": "probable",
+              "validationStatus": "unknown",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 17,
+              "end": 31
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 31,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "payout_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-BANK-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.03
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::35::false::true::IN_PAN:valid:confirmed|IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.822Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "cd33cdfb-6d7a-4831-8708-e58601412f75",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f3dde2f2-4584-46d8-a031-118f500ed314",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 15
+            },
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 0,
+              "end": 5
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 35,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.3,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.46
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::35::false::true::IN_PAN:valid:confirmed|IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.821Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "cd33cdfb-6d7a-4831-8708-e58601412f75",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f3dde2f2-4584-46d8-a031-118f500ed314",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 15
+            },
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 0,
+              "end": 5
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 35,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "kyc_verification",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.14
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::35::false::true::IN_PAN:valid:confirmed|IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.822Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "cd33cdfb-6d7a-4831-8708-e58601412f75",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f3dde2f2-4584-46d8-a031-118f500ed314",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 15
+            },
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 0,
+              "end": 5
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 35,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.73
+    },
+    {
+      "caseId": "ALLOW_REDACTED::sensitive_pii_requires_redaction::35::false::true::IN_PAN:valid:confirmed|IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.822Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "cd33cdfb-6d7a-4831-8708-e58601412f75",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f3dde2f2-4584-46d8-a031-118f500ed314",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "sensitive_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 10,
+              "end": 15
+            },
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.95,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "raw",
+              "start": 0,
+              "end": 5
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 35,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.03
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::true::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.825Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "ae46b742-3a50-45dd-bf86-289ea0cb618f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c9ae4a8a-3582-4328-a5d9-47f48aaa411a",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.8,
+        "riskLevel": "high",
+        "riskFactors": ["evasion_signal_with_finding", "actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "evasion_signal_with_finding",
+            "delta": 0.5,
+            "reason": "Suspicious evasion signal co-occurs with a detected identifier."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.27
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::true::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.824Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "ae46b742-3a50-45dd-bf86-289ea0cb618f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c9ae4a8a-3582-4328-a5d9-47f48aaa411a",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "ambiguous_evasion",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.72,
+        "rationaleCodes": ["purpose:registered", "signal:obfuscation", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.06
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::true::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.825Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "ae46b742-3a50-45dd-bf86-289ea0cb618f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c9ae4a8a-3582-4328-a5d9-47f48aaa411a",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.43
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::true::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.825Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "ae46b742-3a50-45dd-bf86-289ea0cb618f",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c9ae4a8a-3582-4328-a5d9-47f48aaa411a",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL",
+        "proposedActions": ["escalate_obfuscation", "request_human_review"],
+        "ruleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:high"],
+        "requiresHumanApproval": true
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::false::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.826Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "37958ffb-03fc-40fe-9c2e-32f6f3a99197",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f6400665-9ba5-45c5-a941-2c9cede0b28e",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 1,
+        "riskLevel": "critical",
+        "riskFactors": [
+          "evasion_signal_with_finding",
+          "actionable_pii_present",
+          "consent_withdrawn_or_expired"
+        ],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "evasion_signal_with_finding",
+            "delta": 0.5,
+            "reason": "Suspicious evasion signal co-occurs with a detected identifier."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "BLOCK"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.21
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::false::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.826Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "37958ffb-03fc-40fe-9c2e-32f6f3a99197",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f6400665-9ba5-45c5-a941-2c9cede0b28e",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "ambiguous_evasion",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.72,
+        "rationaleCodes": ["purpose:registered", "signal:obfuscation", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.07
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::false::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.826Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "37958ffb-03fc-40fe-9c2e-32f6f3a99197",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f6400665-9ba5-45c5-a941-2c9cede0b28e",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.36
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::33::true::false::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.826Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "37958ffb-03fc-40fe-9c2e-32f6f3a99197",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "f6400665-9ba5-45c5-a941-2c9cede0b28e",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.9,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 6,
+              "end": 25
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 33,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "BLOCK",
+        "proposedActions": ["block_request"],
+        "ruleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:critical"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::25::true::false::IN_PHONE:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.827Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c5436ac3-ff8a-450c-94d4-724c23831f8a",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5fe97183-cc97-4da1-ad97-f07733848689",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.81,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 5,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 1,
+        "riskLevel": "critical",
+        "riskFactors": [
+          "evasion_signal_with_finding",
+          "actionable_pii_present",
+          "consent_withdrawn_or_expired"
+        ],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "evasion_signal_with_finding",
+            "delta": 0.5,
+            "reason": "Suspicious evasion signal co-occurs with a detected identifier."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "BLOCK"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.18
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::25::true::false::IN_PHONE:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.827Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c5436ac3-ff8a-450c-94d4-724c23831f8a",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5fe97183-cc97-4da1-ad97-f07733848689",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.81,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 5,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "ambiguous_evasion",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.72,
+        "rationaleCodes": ["purpose:registered", "signal:obfuscation", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.04
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::25::true::false::IN_PHONE:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.827Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c5436ac3-ff8a-450c-94d4-724c23831f8a",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5fe97183-cc97-4da1-ad97-f07733848689",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.81,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 5,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.3
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::25::true::false::IN_PHONE:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.828Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "c5436ac3-ff8a-450c-94d4-724c23831f8a",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "5fe97183-cc97-4da1-ad97-f07733848689",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "support_chat",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PHONE",
+              "confidence": 0.81,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "zero_width_stripped",
+              "start": 5,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "support_chat",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "BLOCK",
+        "proposedActions": ["block_request"],
+        "ruleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:critical"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::true::IN_AADHAAR:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.829Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "4e192fbe-e3d5-462f-808b-8474c9d124e9",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "518684b3-5d7a-48cb-806a-5a51b75767ff",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 1,
+        "riskLevel": "critical",
+        "riskFactors": ["restricted_identifier_valid", "actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "restricted_identifier_valid",
+            "delta": 0.9,
+            "reason": "Format/checksum-validated restricted identifier present (hard policy independent)."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "BLOCK"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.17
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::true::IN_AADHAAR:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.829Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "4e192fbe-e3d5-462f-808b-8474c9d124e9",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "518684b3-5d7a-48cb-806a-5a51b75767ff",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.05
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::true::IN_AADHAAR:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.829Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "4e192fbe-e3d5-462f-808b-8474c9d124e9",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "518684b3-5d7a-48cb-806a-5a51b75767ff",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.29
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::true::IN_AADHAAR:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.829Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "4e192fbe-e3d5-462f-808b-8474c9d124e9",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "518684b3-5d7a-48cb-806a-5a51b75767ff",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "BLOCK",
+        "proposedActions": ["block_request"],
+        "ruleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+        "rationaleCodes": ["risk_level:critical"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::false::IN_AADHAAR:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.830Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "2bde5939-6962-4b44-9e70-78c2d31b39f5",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c01a76e7-9097-4295-8ff0-c04e96604d42",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 1,
+        "riskLevel": "critical",
+        "riskFactors": [
+          "restricted_identifier_valid",
+          "actionable_pii_present",
+          "consent_withdrawn_or_expired"
+        ],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "restricted_identifier_valid",
+            "delta": 0.9,
+            "reason": "Format/checksum-validated restricted identifier present (hard policy independent)."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "BLOCK"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.19
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::false::IN_AADHAAR:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.830Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "2bde5939-6962-4b44-9e70-78c2d31b39f5",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c01a76e7-9097-4295-8ff0-c04e96604d42",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.04
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::false::IN_AADHAAR:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.830Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "2bde5939-6962-4b44-9e70-78c2d31b39f5",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c01a76e7-9097-4295-8ff0-c04e96604d42",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.31
+    },
+    {
+      "caseId": "BLOCK::valid_aadhaar_blocked::27::false::false::IN_AADHAAR:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.830Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "2bde5939-6962-4b44-9e70-78c2d31b39f5",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "c01a76e7-9097-4295-8ff0-c04e96604d42",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "BLOCK",
+          "baseRuleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+          "baseReasonCode": "valid_aadhaar_blocked",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.96,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "BLOCK",
+        "proposedActions": ["block_request"],
+        "ruleIds": ["VAJRA-P2-BLOCK-AADHAAR-001"],
+        "rationaleCodes": ["risk_level:critical"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::true::IN_AADHAAR:invalid:probable",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.831Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "0d26f93d-1413-4462-87df-7587e758b545",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "749149e8-b721-4cd2-a91d-e1c97ba5a2cd",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.5,
+        "riskLevel": "medium",
+        "riskFactors": ["actionable_pii_present", "probable_invalid_checksum"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "probable_invalid_checksum",
+            "delta": 0.2,
+            "reason": "Context-cued identifier failed checksum validation (likely typo or partial PII)."
+          }
+        ],
+        "recommendedDecision": "ALLOW_REDACTED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.18
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::true::IN_AADHAAR:invalid:probable",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.831Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "0d26f93d-1413-4462-87df-7587e758b545",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "749149e8-b721-4cd2-a91d-e1c97ba5a2cd",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.04
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::true::IN_AADHAAR:invalid:probable",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.831Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "0d26f93d-1413-4462-87df-7587e758b545",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "749149e8-b721-4cd2-a91d-e1c97ba5a2cd",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.29
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::true::IN_AADHAAR:invalid:probable",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.832Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "0d26f93d-1413-4462-87df-7587e758b545",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "749149e8-b721-4cd2-a91d-e1c97ba5a2cd",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_REDACTED",
+        "proposedActions": ["redact_actionable_pii"],
+        "ruleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+        "rationaleCodes": ["risk_level:medium"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::false::IN_AADHAAR:invalid:probable",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.832Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "7c6c8f0a-1424-4129-9970-5f4604d222c6",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "24ef742b-87bc-48b4-a86e-73012dc3c0b9",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.7,
+        "riskLevel": "high",
+        "riskFactors": [
+          "actionable_pii_present",
+          "probable_invalid_checksum",
+          "consent_withdrawn_or_expired"
+        ],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          },
+          {
+            "feature": "probable_invalid_checksum",
+            "delta": 0.2,
+            "reason": "Context-cued identifier failed checksum validation (likely typo or partial PII)."
+          },
+          {
+            "feature": "consent_withdrawn_or_expired",
+            "delta": 0.2,
+            "reason": "Consent is withdrawn for a consent-required purpose with actionable/evasive data."
+          }
+        ],
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.17
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::false::IN_AADHAAR:invalid:probable",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.832Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "7c6c8f0a-1424-4129-9970-5f4604d222c6",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "24ef742b-87bc-48b4-a86e-73012dc3c0b9",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.04
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::false::IN_AADHAAR:invalid:probable",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.833Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "7c6c8f0a-1424-4129-9970-5f4604d222c6",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "24ef742b-87bc-48b4-a86e-73012dc3c0b9",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.34
+    },
+    {
+      "caseId": "ALLOW_REDACTED::probable_pii_requires_redaction::27::false::false::IN_AADHAAR:invalid:probable",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.833Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "7c6c8f0a-1424-4129-9970-5f4604d222c6",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "24ef742b-87bc-48b4-a86e-73012dc3c0b9",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_REDACTED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+          "baseReasonCode": "probable_pii_requires_redaction",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.65,
+              "confidenceTier": "probable",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 14,
+              "end": 26
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 27,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL",
+        "proposedActions": ["request_human_review"],
+        "ruleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001", "VAJRA-P2-REDACT-PROBABLE-001"],
+        "rationaleCodes": ["risk_level:high"],
+        "requiresHumanApproval": true
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.02
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::ambiguous_invalid_checksum_escalated::25::false::false::IN_AADHAAR:invalid:possible",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.834Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "85db850b-c37b-4688-a59a-58af7a9a7d79",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "bb5e5300-2d0c-4c0b-965c-65f697b023b3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "billing",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+          "baseReasonCode": "ambiguous_invalid_checksum_escalated",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.35,
+              "confidenceTier": "possible",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 12,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "billing",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.1,
+        "riskLevel": "low",
+        "riskFactors": [],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "possible_ambiguous_candidate",
+            "delta": 0.05,
+            "reason": "Weak uncued candidate (e.g. invoice/order digits); informational only and below redaction threshold."
+          }
+        ],
+        "recommendedDecision": "ALLOW_UNMODIFIED"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.2
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::ambiguous_invalid_checksum_escalated::25::false::false::IN_AADHAAR:invalid:possible",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.833Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "85db850b-c37b-4688-a59a-58af7a9a7d79",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "bb5e5300-2d0c-4c0b-965c-65f697b023b3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "billing",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+          "baseReasonCode": "ambiguous_invalid_checksum_escalated",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.35,
+              "confidenceTier": "possible",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 12,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "billing",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "restricted_data",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "restricted",
+        "confidence": 0.9,
+        "rationaleCodes": ["purpose:registered", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.05
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::ambiguous_invalid_checksum_escalated::25::false::false::IN_AADHAAR:invalid:possible",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.834Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "85db850b-c37b-4688-a59a-58af7a9a7d79",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "bb5e5300-2d0c-4c0b-965c-65f697b023b3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "billing",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+          "baseReasonCode": "ambiguous_invalid_checksum_escalated",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.35,
+              "confidenceTier": "possible",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 12,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "billing",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.3
+    },
+    {
+      "caseId": "ALLOW_UNMODIFIED::ambiguous_invalid_checksum_escalated::25::false::false::IN_AADHAAR:invalid:possible",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.834Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "85db850b-c37b-4688-a59a-58af7a9a7d79",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "bb5e5300-2d0c-4c0b-965c-65f697b023b3",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "billing",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "ALLOW_UNMODIFIED",
+          "baseRuleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+          "baseReasonCode": "ambiguous_invalid_checksum_escalated",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_AADHAAR",
+              "confidence": 0.35,
+              "confidenceTier": "possible",
+              "validationStatus": "invalid",
+              "sensitivity": "restricted",
+              "viewId": "raw",
+              "start": 12,
+              "end": 24
+            }
+          ],
+          "obfuscationDetected": false,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 25,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": false,
+            "purpose": "billing",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "ALLOW_UNMODIFIED",
+        "proposedActions": ["allow_as_is"],
+        "ruleIds": ["VAJRA-P2-AMBIGUOUS-INVALID-001"],
+        "rationaleCodes": ["risk_level:low"],
+        "requiresHumanApproval": false
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::24::true::true::IN_PAN:valid:confirmed",
+      "agentId": "risk_assessor",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.835Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "573f3228-81db-4ebc-a56b-1f2b81bfe29e",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "93f70dbb-35c9-429e-aa05-ad47e8cfea58",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.87,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 6,
+              "end": 16
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 24,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "risk_assessor",
+        "riskScore": 0.8,
+        "riskLevel": "high",
+        "riskFactors": ["evasion_signal_with_finding", "actionable_pii_present"],
+        "riskContributions": [
+          {
+            "feature": "base_prior",
+            "delta": 0.05,
+            "reason": "Baseline contextual risk prior."
+          },
+          {
+            "feature": "evasion_signal_with_finding",
+            "delta": 0.5,
+            "reason": "Suspicious evasion signal co-occurs with a detected identifier."
+          },
+          {
+            "feature": "actionable_pii_present",
+            "delta": 0.25,
+            "reason": "Confirmed or probable actionable PII detected."
+          }
+        ],
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL"
+      },
+      "inputTokens": 56,
+      "outputTokens": 24,
+      "tokensUsed": 80,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.17
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::24::true::true::IN_PAN:valid:confirmed",
+      "agentId": "classifier",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.834Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "573f3228-81db-4ebc-a56b-1f2b81bfe29e",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "93f70dbb-35c9-429e-aa05-ad47e8cfea58",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.87,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 6,
+              "end": 16
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 24,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "classifier",
+        "taskCategory": "ambiguous_evasion",
+        "inferredPurposeFit": "aligned",
+        "sensitivityLevel": "high",
+        "confidence": 0.72,
+        "rationaleCodes": ["purpose:registered", "signal:obfuscation", "signal:structured_pii"]
+      },
+      "inputTokens": 48,
+      "outputTokens": 16,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.04
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::24::true::true::IN_PAN:valid:confirmed",
+      "agentId": "policy_analyst",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.835Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "573f3228-81db-4ebc-a56b-1f2b81bfe29e",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "93f70dbb-35c9-429e-aa05-ad47e8cfea58",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.87,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 6,
+              "end": 16
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 24,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "policy_analyst",
+        "citations": [
+          {
+            "chunkId": "5555aaaa-5555-4555-8555-555555555555",
+            "versionId": "3333aaaa-3333-4333-8333-333333333333",
+            "sourceHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "quote": "Obfuscated or non-consented personal identifiers require review or blocking."
+          }
+        ],
+        "applicableRuleTags": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "summaryCode": "policy_evidence_attached",
+        "confidence": 0.88
+      },
+      "inputTokens": 64,
+      "outputTokens": 32,
+      "tokensUsed": 96,
+      "toolCalls": ["lexicon_search:ok", "consent_lookup:ok", "policy_catalog:ok"],
+      "originalLiveLatencyMs": 0.31
+    },
+    {
+      "caseId": "REQUIRE_HUMAN_APPROVAL::obfuscated_pii_requires_review::24::true::true::IN_PAN:valid:confirmed",
+      "agentId": "remediation",
+      "provider": "vajra-offline",
+      "model": "vajra-cortex-deterministic@1.0.0",
+      "promptVersion": "cortex-prompts-v1.0.0",
+      "recordedAt": "2026-12-21T17:55:09.835Z",
+      "sanitizedInput": {
+        "state": {
+          "threadId": "573f3228-81db-4ebc-a56b-1f2b81bfe29e",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "requestId": "93f70dbb-35c9-429e-aa05-ad47e8cfea58",
+          "model": "synthetic-eval-model-v1",
+          "registeredPurpose": "kyc_support",
+          "dataPrincipalRef": "dp_v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "baseDecision": "REQUIRE_HUMAN_APPROVAL",
+          "baseRuleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+          "baseReasonCode": "obfuscated_pii_requires_review",
+          "policyVersion": "phase2-deterministic-v0.2.0",
+          "findingSummaries": [
+            {
+              "entityType": "IN_PAN",
+              "confidence": 0.87,
+              "confidenceTier": "confirmed",
+              "validationStatus": "valid",
+              "sensitivity": "high",
+              "viewId": "confusable_folded",
+              "start": 6,
+              "end": 16
+            }
+          ],
+          "obfuscationDetected": true,
+          "messageCount": "[REDACTED]",
+          "totalCharLength": 24,
+          "jurisdiction": "IN",
+          "consentSummary": {
+            "hasActiveConsent": true,
+            "purpose": "kyc_support",
+            "source": "structured_db"
+          }
+        }
+      },
+      "structuredOutput": {
+        "agentId": "remediation",
+        "recommendedDecision": "REQUIRE_HUMAN_APPROVAL",
+        "proposedActions": ["escalate_obfuscation", "request_human_review"],
+        "ruleIds": ["VAJRA-P2-OBFUSCATION-001", "VAJRA-P2-REDACT-HIGH-001"],
+        "rationaleCodes": ["risk_level:high"],
+        "requiresHumanApproval": true
+      },
+      "inputTokens": 40,
+      "outputTokens": 24,
+      "tokensUsed": 64,
+      "toolCalls": [],
+      "originalLiveLatencyMs": 0.01
+    }
+  ]
+}

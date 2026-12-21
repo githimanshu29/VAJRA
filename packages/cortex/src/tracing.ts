@@ -8,8 +8,12 @@ const VAJRA_KEY_PATTERN = /\bvajra_[A-Za-z0-9_-]{8,}\b/g;
 const LANGSMITH_KEY_PATTERN = /\blsv2_[A-Za-z0-9_-]{6,}\b/g;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi;
 const JWS_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
+const UUID_EXACT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function scrubString(raw: string): string {
+  if (UUID_EXACT_PATTERN.test(raw)) {
+    return raw;
+  }
   let scrubbed = raw
     .replace(PEM_PATTERN, '[REDACTED_PEM]')
     .replace(BEARER_PATTERN, 'Bearer [REDACTED_TOKEN]')

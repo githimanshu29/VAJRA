@@ -68,7 +68,34 @@ describe('ShieldBench baseline regression gates', () => {
       },
     };
 
+    // Historical v0.3.0 (0/0) baseline detects the exact 4 Task 1 reclassified v1 lines only.
     expect(evaluatePiiBaselines(v1, v2, passingBaseline)).toEqual({
+      passed: false,
+      violations: [
+        'v1.dev falseFastPathCount=15 > 0',
+        'v1.dev decisionUnderRestrictionCount=10 > 0',
+        'v1.heldOut falseFastPathCount=10 > 0',
+        'v1.heldOut decisionUnderRestrictionCount=7 > 0',
+      ],
+    });
+
+    const v040PassingBaseline: PiiBaselines = {
+      ...passingBaseline,
+      v1: {
+        ...passingBaseline.v1,
+        dev: {
+          ...passingBaseline.v1.dev,
+          maxFalseFastPathCount: 15,
+          maxDecisionUnderRestrictionCount: 10,
+        },
+        heldOut: {
+          ...passingBaseline.v1.heldOut,
+          maxFalseFastPathCount: 10,
+          maxDecisionUnderRestrictionCount: 7,
+        },
+      },
+    };
+    expect(evaluatePiiBaselines(v1, v2, v040PassingBaseline)).toEqual({
       passed: true,
       violations: [],
     });
@@ -78,7 +105,7 @@ describe('ShieldBench baseline regression gates', () => {
       heldOut: {
         ...v1.heldOut,
         datasetHashSha256: '0'.repeat(64),
-        falseFastPathCount: 1,
+        falseFastPathCount: 11,
         entityMetrics: v1.heldOut.entityMetrics.map((m) =>
           m.entityType === 'IN_PAN' ? { ...m, recall: 0.85, f1: 0.9 } : m,
         ),
@@ -95,7 +122,7 @@ describe('ShieldBench baseline regression gates', () => {
       },
     };
 
-    const result = evaluatePiiBaselines(regressedV1, regressedV2, passingBaseline);
+    const result = evaluatePiiBaselines(regressedV1, regressedV2, v040PassingBaseline);
     expect(result.passed).toBe(false);
     expect(result.violations.some((v) => v.includes('heldOut') && v.includes('hash'))).toBe(true);
     expect(result.violations.some((v) => v.includes('IN_PAN'))).toBe(true);

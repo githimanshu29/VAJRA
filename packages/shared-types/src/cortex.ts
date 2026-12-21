@@ -30,10 +30,12 @@ export type CortexToolName = z.infer<typeof cortexToolNameSchema>;
  */
 export const cortexBudgetSchema = z.strictObject({
   maxSteps: z.number().int().min(1).max(32).default(8),
+  maxModelCalls: z.number().int().min(1).max(64).optional(),
   maxToolCalls: z.number().int().min(1).max(20).default(6),
   maxTokens: z.number().int().min(64).max(32_768).default(4096),
   maxWallClockMs: z.number().int().min(50).max(30_000).default(5000),
   maxRetries: z.number().int().min(0).max(3).default(1),
+  maxCostUsd: z.number().min(0).optional(),
 });
 export type CortexBudget = z.infer<typeof cortexBudgetSchema>;
 
@@ -56,8 +58,19 @@ export type CortexFindingSummary = z.infer<typeof cortexFindingSummarySchema>;
  * Structured consent state read strictly from deterministic records.
  * Agents cannot modify or manufacture consent.
  */
+export const consentStatusSchema = z.enum([
+  'granted',
+  'withdrawn',
+  'missing',
+  'not_required',
+  'expired',
+]);
+export type ConsentStatus = z.infer<typeof consentStatusSchema>;
+
 export const cortexConsentSummarySchema = z.strictObject({
   hasActiveConsent: z.boolean().nullable(),
+  consentStatus: consentStatusSchema.optional(),
+  consentRequiredForPurpose: z.boolean().optional(),
   purpose: z.string().min(1).max(128).nullable(),
   source: z.enum(['structured_db', 'not_checked']),
 });
@@ -119,11 +132,19 @@ export const policyAnalystOutputSchema = z.strictObject({
 });
 export type PolicyAnalystOutput = z.infer<typeof policyAnalystOutputSchema>;
 
+export const riskContributionSchema = z.strictObject({
+  feature: z.string().min(1).max(64),
+  delta: z.number(),
+  reason: z.string().min(1).max(160),
+});
+export type RiskContribution = z.infer<typeof riskContributionSchema>;
+
 export const riskAssessorOutputSchema = z.strictObject({
   agentId: z.literal('risk_assessor'),
   riskScore: z.number().min(0).max(1),
   riskLevel: z.enum(['low', 'medium', 'high', 'critical']),
   riskFactors: z.array(z.string().min(1).max(128)).max(16),
+  riskContributions: z.array(riskContributionSchema).max(16).optional(),
   recommendedDecision: decisionLevelSchema,
 });
 export type RiskAssessorOutput = z.infer<typeof riskAssessorOutputSchema>;
@@ -200,6 +221,7 @@ export const cortexEvaluationResultSchema = z.strictObject({
     .enum([
       'invalid_agent_output',
       'forged_citation',
+      'security_boundary_violation',
       'budget_exceeded',
       'timeout',
       'adapter_error',
@@ -208,6 +230,7 @@ export const cortexEvaluationResultSchema = z.strictObject({
   stepsUsed: z.number().int().min(0),
   toolCallsUsed: z.number().int().min(0),
   tokensUsed: z.number().int().min(0),
+  retriesUsed: z.number().int().min(0).optional(),
   durationMs: z.number().min(0),
   classifier: classifierOutputSchema.nullable(),
   policyAnalyst: policyAnalystOutputSchema.nullable(),

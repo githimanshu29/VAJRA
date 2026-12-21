@@ -21,9 +21,19 @@ function toDevanagariDigits(text: string): string {
 
 describe('@vajra/pii-engine metamorphic obfuscation tests', () => {
   it('detects synthetic PAN across case, fullwidth, zero-width, homoglyph, and Hinglish variants', () => {
-    const variants: ReadonlyArray<{ label: string; token: string; expectObfuscated: boolean }> = [
+    const variants: ReadonlyArray<{
+      label: string;
+      token: string;
+      expectObfuscated: boolean;
+      expectFullwidth?: boolean;
+    }> = [
       { label: 'lowercase', token: SYNTH_PAN.toLowerCase(), expectObfuscated: false },
-      { label: 'fullwidth', token: toFullwidth(SYNTH_PAN), expectObfuscated: true },
+      {
+        label: 'fullwidth',
+        token: toFullwidth(SYNTH_PAN),
+        expectObfuscated: false,
+        expectFullwidth: true,
+      },
       { label: 'zero_width', token: Array.from(SYNTH_PAN).join('\u200B'), expectObfuscated: true },
       {
         label: 'cyrillic_homoglyph',
@@ -41,6 +51,9 @@ describe('@vajra/pii-engine metamorphic obfuscation tests', () => {
       expect(finding, variant.label).toBeDefined();
       if (finding !== undefined) {
         expect(finding.validationStatus, variant.label).toBe('valid');
+        expect(finding.obfuscation?.fullwidthNormalization, variant.label).toBe(
+          variant.expectFullwidth === true,
+        );
         expect(text.slice(finding.start, finding.end), variant.label).toBe(variant.token);
       }
     }

@@ -1,11 +1,32 @@
-import type { ChatMessage, PiiFinding, PiiInspectionResult } from '@vajra/shared-types';
-import { PII_ENGINE_VERSION, runDetectorsOnView } from './detectors.js';
 import {
-  buildInspectionViews,
-  hasEvasionInSpan,
-  hasSuspiciousZeroWidthOrBidi,
-} from './normalization.js';
+  hasSuspiciousObfuscation,
+  type ChatMessage,
+  type PiiFinding,
+  type PiiInspectionResult,
+} from '@vajra/shared-types';
+import { PII_ENGINE_VERSION, runDetectorsOnView } from './detectors.js';
+import { analyzeSpanObfuscation, buildCompactInspectionViews } from './normalization.js';
 import { resolveOverlaps } from './overlap.js';
+
+export const DEFAULT_MAX_INSPECTION_CHARS = 120_000;
+
+export class InspectionSizeLimitError extends Error {
+  public readonly observedChars: number;
+  public readonly maxChars: number;
+
+  constructor(observedChars: number, maxChars: number) {
+    super(
+      `Inspection input size (${String(observedChars)} chars) exceeds maximum allowed (${String(maxChars)} chars).`,
+    );
+    this.name = 'InspectionSizeLimitError';
+    this.observedChars = observedChars;
+    this.maxChars = maxChars;
+  }
+}
+
+export interface InspectOptions {
+  readonly maxInspectionChars?: number | undefined;
+}
 
 /**
  * Bounded per-side UTF-16 code-unit window used when inspecting adjacent same-role
@@ -53,21 +74,33 @@ function sliceHeadSafe(text: string, maxUnits: number): string {
 
 /**
  * Inspects text without mutating the original string.
- * Returns privacy-safe findings with UTF-16 [start, end) offsets into `text`.
+ * Returns privacy-safe findings with UTF-16 [start, end) offsets and structured
+ * per-finding `obfuscation` signals.
  *
- * `obfuscationDetected` is true ONLY for genuine evasion signals:
+ * `obfuscationDetected` is true ONLY for genuine suspicious evasion:
  * - suspicious zero-width / bidi controls (outside legitimate emoji/Indic joiners), OR
- * - evasion code points (zero-width, fullwidth ASCII, homoglyphs, Devanagari digits)
- *   inside any detected finding span.
- * Benign typographic Unicode (ligatures, composed accents, dashes, NBSP) does not trigger it.
+ * - per-finding `zeroWidthCharacter`, `bidiControl`, `mixedScript`, `mixedDigitScripts`,
+ *   or `homoglyphDetected`.
+ * Pure ASCII or pure Devanagari digits, ellipses, trademarks, ligatures, dashes, NBSP,
+ * and standalone `fullwidthNormalization` do NOT trigger automatic human approval.
  */
-export function inspectText(text: string): PiiInspectionResult {
-  const { originalLength, views } = buildInspectionViews(text);
+export function inspectText(text: string, options?: InspectOptions): PiiInspectionResult {
+  const maxChars = options?.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
+  if (text.length > maxChars) {
+    throw new InspectionSizeLimitError(text.length, maxChars);
+  }
+  const {
+    originalLength,
+    views,
+    obfuscationDetected: textSuspicious,
+  } = buildCompactInspectionViews(text);
   const candidates = views.flatMap((view) => runDetectorsOnView(view));
-  const findings = resolveOverlaps(candidates);
+  const findings = resolveOverlaps(candidates).map((finding) => ({
+    ...finding,
+    obfuscation: analyzeSpanObfuscation(text, finding.start, finding.end),
+  }));
   const obfuscationDetected =
-    hasSuspiciousZeroWidthOrBidi(text) ||
-    findings.some((finding) => hasEvasionInSpan(text, finding.start, finding.end));
+    textSuspicious || findings.some((finding) => hasSuspiciousObfuscation(finding.obfuscation));
 
   return {
     engineVersion: PII_ENGINE_VERSION,
@@ -89,8 +122,21 @@ export interface MessageInspectionResult {
  * Boundary-crossing findings are projected back to exact `(messageIndex, [start, end))`
  * UTF-16 spans so downstream Vault redaction modifies only matched fragments.
  */
-export function inspectChatMessages(messages: readonly ChatMessage[]): MessageInspectionResult[] {
-  const baseResults = messages.map((message) => inspectText(message.content));
+export function inspectChatMessages(
+  messages: readonly ChatMessage[],
+  options?: InspectOptions,
+): MessageInspectionResult[] {
+  const maxChars = options?.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
+  let totalChars = 0;
+  for (const message of messages) {
+    totalChars += message.content.length;
+  }
+  if (totalChars > maxChars) {
+    throw new InspectionSizeLimitError(totalChars, maxChars);
+  }
+  const baseResults = messages.map((message) =>
+    inspectText(message.content, { maxInspectionChars: maxChars }),
+  );
   const candidatesByMessage: PiiFinding[][] = baseResults.map((res) => [...res.findings]);
   const obfuscatedByMessage: boolean[] = baseResults.map((res) => res.obfuscationDetected);
 
