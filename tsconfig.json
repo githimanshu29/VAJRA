@@ -13,6 +13,8 @@
     { "path": "./packages/cortex" },
     { "path": "./packages/testkit" },
     { "path": "./apps/api" },
+    { "path": "./apps/worker" },
+    { "path": "./packages/sdk" },
     { "path": "./packages/shieldbench" },
     { "path": "./packages/redforge" }
   ]

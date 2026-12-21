@@ -18,5 +18,15 @@ services:
       timeout: 5s
       retries: 10
 
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.11.0
+    profiles: ['chaos']
+    ports:
+      - '127.0.0.1:8474:8474'
+      - '127.0.0.1:5433:5433'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   vajra_pgdata:

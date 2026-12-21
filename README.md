@@ -4,7 +4,7 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project. **It is not yet production-ready** (see [Project Status & Limitations](#project-status--known-limitations)).
 
-> **Current status:** **Phase 6 (`@vajra/ledger` + Observability, `v0.7.0-observability`) complete locally** (package version `0.1.0`; Phase 1 Sentinel, Phase 2 PII/Vault/Warden, Phase 3 Lexicon, Phase 4 Cortex, Phase 4.1 hardening, Groq/Gemini failover, Phase 5 RedForge `EC-0009`, Pre-Phase 5 provider governance `014` + `VAJRA_ENV` guard + known-gaps registry + `ADR-0009`, and **Phase 6 tamper-evident hash-chained Ledger (`015`), external Ed25519 Merkle root signing/anchoring, W3C `traceparent` / `@opentelemetry/api` tracing, Prometheus metrics, scrubbed Sentry seam, hardened Pino redaction, Grafana dashboard, and runbooks**).
+> **Current status:** **Phase 7 Backend (`@vajra/worker` + `@vajra/sdk` + `016_phase7_deletion_and_outbox.sql`) complete locally; Frontend dashboard paused pending architecture discussion.** (Package version `0.1.0`; Phases 0–6 + Pre-Phase 5 hardening complete; Phase 7 adds transactional outbox, `pg-boss` v12 deletion saga + DLQ, public TypeScript SDK + Express 5 middleware, Dockerfiles, k6/Toxiproxy templates, `ADR-0011`, and `EC-0011`.)
 
 ## Project Status Matrix
 
@@ -20,7 +20,8 @@
 | `@vajra/redforge` (`EC-0009`, 24 offline synthetic cases)                                         | **Experimentally verified** | Isolated loopback/`in-memory` only; deterministic Cortex offline run (`ASR = 0`, disclosed limitations)                                                     |
 | Known detection gaps (`docs/security/known-gaps.json`)                                            | **Known limitation**        | Number words, base64-encoded PAN-like data, and non-Devanagari mixed Indic digits tracked as open `gap` items                                               |
 | Ledger SHA-256 hash chain, external Ed25519 Merkle anchors & OTel/Sentry/Pino scrub (Phase 6)     | **Implemented**             | `@vajra/ledger`, `015_phase6_ledger_and_anchors.sql`, `EC-0010`, dashboard & runbooks (dev WORM sink; prod S3 Object Lock / DSN pending)                    |
-| Async deletion saga, dashboard UI, SDK, production KMS (Phase 7)                                  | **Planned**                 | Not implemented yet                                                                                                                                         |
+| Deletion saga, transactional outbox, `pg-boss` v12 worker & `@vajra/sdk` (Phase 7 backend)        | **Implemented**             | `apps/worker`, `packages/sdk`, `016_phase7_deletion_and_outbox.sql`, `EC-0011`, Dockerfiles, k6/Toxiproxy templates                                         |
+| Dashboard UI (Phase 7 frontend)                                                                   | **Pending discussion**      | Intentionally paused pending frontend architecture & tooling alignment                                                                                      |
 
 ## Authoritative Cortex Execution Path
 
@@ -130,6 +131,7 @@ npm run db:bootstrap
 - `GET /v1/requests/:id`, `GET /v1/decisions/:id`, `GET /v1/audit-events` — tenant-scoped metadata endpoints
 - `GET /v1/ledger/events` — paginated tenant-scoped tamper-evident hash-chained ledger metadata (scope: `audit:read`)
 - `GET /v1/ledger/verify` — verifies hash-chain continuity, Merkle roots, Ed25519 signatures, and external WORM anchors (scope: `audit:read`; `x-vajra-ledger-intact` header)
+- `POST /v1/deletion-requests`, `GET /v1/deletion-requests/:id`, `POST /v1/deletion-requests/:id/retry` — idempotent data-principal deletion saga (scopes: `deletions:write`, `deletions:read`; `providerDeletionClaimed: false` DB CHECK)
 - `GET /v1/metrics` — Prometheus-format operational metrics (scope: `audit:read`; zero raw PII/secrets)
 
 ## Observability & Operational Runbooks

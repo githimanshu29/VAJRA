@@ -18,6 +18,8 @@ export default defineConfig({
       '@vajra/cortex': path.resolve(rootDir, 'packages/cortex/src/index.ts'),
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
+      '@vajra/worker': path.resolve(rootDir, 'apps/worker/src/index.ts'),
+      '@vajra/sdk': path.resolve(rootDir, 'packages/sdk/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
       '@vajra/redforge': path.resolve(rootDir, 'packages/redforge/src/index.ts'),
     },

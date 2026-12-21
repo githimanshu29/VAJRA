@@ -7,6 +7,9 @@ import {
   auditEventRecordSchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
+  createDeletionRequestSchema,
+  deletionJobRecordSchema,
+  deletionRequestAcceptedResponseSchema,
   healthLiveResponseSchema,
   healthReadyResponseSchema,
   idempotentReplayResponseSchema,
@@ -89,6 +92,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         LedgerEventRecord: toOpenApiSchema(ledgerEventRecordSchema),
         PaginatedLedgerEventsResponse: toOpenApiSchema(paginatedLedgerEventsResponseSchema),
         LedgerVerifyResponse: toOpenApiSchema(ledgerVerifyResponseSchema),
+        CreateDeletionRequest: toOpenApiSchema(createDeletionRequestSchema),
+        DeletionJobRecord: toOpenApiSchema(deletionJobRecordSchema),
+        DeletionRequestAcceptedResponse: toOpenApiSchema(deletionRequestAcceptedResponseSchema),
         ApiErrorResponse: toOpenApiSchema(apiErrorResponseSchema),
       },
     },
@@ -465,6 +471,107 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             '401': errorResponse('Authentication failed'),
             '403': errorResponse('API key missing audit:read scope'),
             '503': errorResponse('Ledger unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests': {
+        post: {
+          tags: ['Governance'],
+          summary: 'Start an idempotent data-principal deletion saga (queued via outbox)',
+          'x-vajra-required-scopes': ['deletions:write'],
+          security: v1Security,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateDeletionRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Idempotent replay of existing deletion job',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionRequestAcceptedResponse' },
+                },
+              },
+            },
+            '202': {
+              description: 'Deletion job queued with transactional outbox event',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionRequestAcceptedResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid payload or idempotency key'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:write scope'),
+            '409': errorResponse('Idempotency key reused for a different principal'),
+            '503': errorResponse('Deletion service or PRINCIPAL_REF_SECRET unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests/{id}': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Get tenant-scoped deletion job progress and step results',
+          'x-vajra-required-scopes': ['deletions:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Deletion job metadata (pseudonymized, no raw PII)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionJobRecord' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:read scope'),
+            '404': errorResponse('Deletion job not found'),
+            '503': errorResponse('Deletion service unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests/{id}/retry': {
+        post: {
+          tags: ['Governance'],
+          summary: 'Retry a partial, failed, or dead-letter deletion job',
+          'x-vajra-required-scopes': ['deletions:write'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Deletion job requeued (or unchanged if already completed/queued)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionJobRecord' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:write scope'),
+            '404': errorResponse('Deletion job not found'),
+            '503': errorResponse('Deletion service unavailable'),
           },
         },
       },

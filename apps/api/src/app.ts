@@ -31,6 +31,7 @@ import {
   InvalidAuditCursorError,
   MIN_PRINCIPAL_REF_SECRET_BYTES,
   type ApprovalRepository,
+  type DeletionRepository,
   type ProviderPolicyRepository,
   type SentinelRepository,
 } from '@vajra/database';
@@ -55,6 +56,7 @@ import {
   auditEventsQuerySchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
+  createDeletionRequestSchema,
   formatSafeZodIssues,
   idempotencyKeySchema,
   ledgerEventsQuerySchema,
@@ -69,6 +71,7 @@ import {
   type ApprovalTokenClaims,
   type ChatMessage,
   type CortexBudget,
+  type DeletionRequestAcceptedResponse,
   type HealthLiveResponse,
   type HealthReadyResponse,
   type IdempotentReplayResponse,
@@ -167,6 +170,7 @@ export interface CreateAppOptions {
   readonly approvals?: SentinelApprovalOptions | undefined;
   readonly cortex?: SentinelCortexOptions | undefined;
   readonly ledger?: SentinelLedgerOptions | undefined;
+  readonly deletions?: DeletionRepository | undefined;
   readonly telemetry?: TelemetryRecorder | undefined;
   readonly errorReporter?: ErrorReporter | undefined;
   readonly rateLimitWindowMs?: number | undefined;
@@ -277,6 +281,7 @@ export function createApp(options: CreateAppOptions): Express {
   const approvals = options.approvals;
   const cortex = options.cortex;
   const ledger = options.ledger;
+  const deletions = options.deletions;
   const telemetry = options.telemetry ?? createTelemetryRecorder({ serviceName: SERVICE_NAME });
   const errorReporter = options.errorReporter;
   const principalRefSecret =
@@ -2387,6 +2392,234 @@ export function createApp(options: CreateAppOptions): Express {
       });
       res.setHeader('x-vajra-ledger-intact', String(result.intact));
       res.status(200).json(result);
+    },
+  );
+
+  app.post(
+    '/v1/deletion-requests',
+    createScopeGuard(['deletions:write'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (deletions === undefined || principalRefSecret === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'deletion_service_unavailable',
+            type: 'service_unavailable',
+            message:
+              'Deletion repository or PRINCIPAL_REF_SECRET is not configured; request failed closed.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedBody = createDeletionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request',
+            type: 'invalid_request_error',
+            message: 'Deletion request payload failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedBody.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const dataPrincipalRef = deriveDataPrincipalRef(
+        auth.tenantId,
+        parsedBody.data.dataPrincipalRef,
+        principalRefSecret,
+      );
+      const idempotencyKey =
+        parsedBody.data.idempotencyKey ??
+        req.header('idempotency-key') ??
+        `del_${crypto.randomUUID()}`;
+      const parsedKey = idempotencyKeySchema.safeParse(idempotencyKey);
+      if (!parsedKey.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_idempotency_key',
+            type: 'invalid_request_error',
+            message: 'Idempotency key failed format validation.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const created = await deletions.createDeletionJobWithOutbox({
+        tenantId: auth.tenantId,
+        applicationId: auth.applicationId,
+        requestedByApiKeyId: auth.apiKeyId,
+        correlationId: requestId,
+        traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+        idempotencyKey: parsedKey.data,
+        dataPrincipalRef,
+        reasonCode: parsedBody.data.reasonCode,
+      });
+      if (!created.created && !created.matched) {
+        res.status(409).json({
+          error: {
+            code: 'idempotency_conflict',
+            type: 'conflict_error',
+            message:
+              'A deletion request with this idempotency key already exists for a different principal.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const disclosure =
+        'External LLM provider-side deletion is NOT claimed or verified unless explicitly supported by the vendor API.';
+      if (created.created && ledger !== undefined) {
+        await ledger.repository.appendEvent({
+          tenantId: auth.tenantId,
+          requestId: null,
+          correlationId: requestId,
+          traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+          eventType: 'deletion.requested',
+          outcome: 'queued',
+          actorType: 'api_key',
+          actorId: auth.apiKeyId,
+          metadata: {
+            deletionJobId: created.job.id,
+            dataPrincipalRef,
+            providerDeletionClaimed: false,
+          },
+        });
+      }
+      const responseBody: DeletionRequestAcceptedResponse = {
+        idempotentReplay: !created.created,
+        job: created.job,
+        disclosure,
+      };
+      res.status(created.created ? 202 : 200).json(responseBody);
+    },
+  );
+
+  app.get(
+    '/v1/deletion-requests/:id',
+    createScopeGuard(['deletions:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (deletions === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'deletion_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Deletion repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Deletion job ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const job = await deletions.getDeletionJobById(auth.tenantId, parsedId.data);
+      if (job === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Deletion job not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      res.status(200).json(job);
+    },
+  );
+
+  app.post(
+    '/v1/deletion-requests/:id/retry',
+    createScopeGuard(['deletions:write'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (deletions === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'deletion_service_unavailable',
+            type: 'service_unavailable',
+            message: 'Deletion repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Deletion job ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const job = await deletions.requestRetry(auth.tenantId, parsedId.data);
+      if (job === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Deletion job not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      res.status(200).json(job);
     },
   );
 

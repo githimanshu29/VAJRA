@@ -15,6 +15,7 @@ import {
 } from '@vajra/cortex';
 import {
   createDbPool,
+  createPostgresDeletionRepository,
   createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
 } from '@vajra/database';
@@ -193,6 +194,7 @@ const app = createApp({
           repository: createPostgresLedgerRepository(pool),
           ...(ledgerRootVerifier !== undefined ? { rootVerifier: ledgerRootVerifier } : {}),
         },
+        deletions: createPostgresDeletionRepository(pool),
         readinessChecks: {
           database: async () => {
             await pool.query('SELECT 1');
