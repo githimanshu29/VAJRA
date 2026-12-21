@@ -184,7 +184,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             },
             '400': errorResponse('Malformed JSON, invalid Idempotency-Key, or schema error'),
             '401': errorResponse('Missing, invalid, conflicting, revoked, or expired API key'),
-            '403': errorResponse('Blocked by Warden policy or API key missing chat:complete scope'),
+            '403': errorResponse(
+              'Blocked by Warden policy, unregistered application processing purpose, or API key missing chat:complete scope',
+            ),
             '409': errorResponse('Duplicate Idempotency-Key with different request payload'),
             '413': errorResponse('Request body exceeds maximum allowed size'),
             '429': errorResponse('IP, tenant, or API-key rate limit exceeded'),

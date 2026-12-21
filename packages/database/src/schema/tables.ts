@@ -66,12 +66,20 @@ export const applications = pgTable(
     slug: text('slug').notNull(),
     environment: appEnvironmentEnum('environment').notNull().default('development'),
     status: applicationStatusEnum('status').notNull().default('active'),
+    allowedPurposes: text('allowed_purposes')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     unique('applications_tenant_id_id_uq').on(table.tenantId, table.id),
     uniqueIndex('applications_tenant_slug_uq').on(table.tenantId, table.slug),
+    check(
+      'applications_allowed_purposes_valid_chk',
+      sql`array_position(${table.allowedPurposes}, NULL) IS NULL AND array_position(${table.allowedPurposes}, '') IS NULL`,
+    ),
     index('applications_tenant_idx').on(table.tenantId),
   ],
 );

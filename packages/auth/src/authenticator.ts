@@ -115,6 +115,7 @@ export async function authenticateApiKey(
     tenantId: record.tenantId,
     applicationId: record.applicationId,
     scopes: [...record.scopes],
+    allowedPurposes: [...record.allowedPurposes],
     keyStatus: record.keyStatus,
     authenticatedAt: now.toISOString(),
   };

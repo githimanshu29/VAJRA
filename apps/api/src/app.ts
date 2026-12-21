@@ -394,6 +394,34 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    const requestedPurpose = parsedRequest.data.metadata?.purpose;
+    if (
+      auth !== undefined &&
+      requestedPurpose !== undefined &&
+      !auth.allowedPurposes.includes(requestedPurpose)
+    ) {
+      // Never log or echo raw caller-supplied purpose values (could carry PII).
+      logger.info(
+        {
+          requestId,
+          tenantId: auth.tenantId,
+          applicationId: auth.applicationId,
+          apiKeyId: auth.apiKeyId,
+        },
+        'purpose_rejected_unregistered',
+      );
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'unregistered_purpose',
+          type: 'authorization_error',
+          message: 'Requested processing purpose is not registered for this application.',
+          requestId,
+        },
+      };
+      res.status(403).json(errorBody);
+      return;
+    }
+
     let dataPrincipalRef: string | undefined;
     const rawPrincipalRef = parsedRequest.data.metadata?.dataPrincipalRef;
     if (rawPrincipalRef !== undefined) {

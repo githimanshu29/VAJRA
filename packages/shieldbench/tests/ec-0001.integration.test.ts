@@ -61,7 +61,8 @@ describe('ShieldBench EC-0001 (authenticated PostgreSQL + tightened app_runtime)
       [TENANT_A],
     );
     await adminPool.query(
-      "INSERT INTO public.applications (id, tenant_id, name, slug) VALUES ($1, $2, 'EC App', 'ec-app');",
+      `INSERT INTO public.applications (id, tenant_id, name, slug, allowed_purposes)
+       VALUES ($1, $2, 'EC App', 'ec-app', ARRAY['phase0_eval_allowed', 'phase0_eval_blocked_marker', 'phase0_eval_blocked_tag', 'phase0_eval_review']);`,
       [APP_A, TENANT_A],
     );
     const hash = await hashApiKeySecret(apiKey.keySecret);

@@ -989,7 +989,7 @@
             }
           },
           "403": {
-            "description": "Blocked by Warden policy or API key missing chat:complete scope",
+            "description": "Blocked by Warden policy, unregistered application processing purpose, or API key missing chat:complete scope",
             "content": {
               "application/json": {
                 "schema": {

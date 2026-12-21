@@ -17,6 +17,7 @@ interface RawLookupRow {
   readonly rotation_expires_at: unknown;
   readonly tenant_status: unknown;
   readonly application_status: unknown;
+  readonly allowed_purposes: unknown;
 }
 
 /**
@@ -39,7 +40,8 @@ export function createPostgresApiKeyLookupRepository(pool: pg.Pool): ApiKeyLooku
              expires_at,
              rotation_expires_at,
              tenant_status,
-             application_status
+             application_status,
+             allowed_purposes
            FROM public.vajra_auth_lookup_api_key($1);`,
           [keyPrefix],
         ),
@@ -65,6 +67,7 @@ export function createPostgresApiKeyLookupRepository(pool: pg.Pool): ApiKeyLooku
             : undefined,
         tenantStatus: row.tenant_status,
         applicationStatus: row.application_status,
+        allowedPurposes: row.allowed_purposes,
       });
 
       if (!parsed.success) {

@@ -62,6 +62,7 @@ export function createVerifiedKeyCache(options: CreateVerifiedKeyCacheOptions): 
       return {
         ...entry.context,
         scopes: [...entry.context.scopes],
+        allowedPurposes: [...entry.context.allowedPurposes],
       };
     },
 
@@ -80,7 +81,11 @@ export function createVerifiedKeyCache(options: CreateVerifiedKeyCacheOptions): 
       }
       const cacheKey = deriveCacheKey(keyPrefix, keySecret);
       entries.set(cacheKey, {
-        context: { ...context, scopes: [...context.scopes] },
+        context: {
+          ...context,
+          scopes: [...context.scopes],
+          allowedPurposes: [...context.allowedPurposes],
+        },
         keyPrefix,
         expiresAtMs: nowMs + ttlMs,
       });
