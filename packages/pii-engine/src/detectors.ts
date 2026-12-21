@@ -15,7 +15,15 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.2.0';
+export const PII_ENGINE_VERSION = '0.3.0';
+
+function stripAllowedSeparators(value: string): string {
+  return value.replace(/[ \t\u00A0-]+/g, '');
+}
+
+function hasAllowedSeparators(value: string): boolean {
+  return /[ \t\u00A0-]/.test(value);
+}
 
 const CONTEXT_LOOKBACK_CHARS = 32;
 
@@ -106,27 +114,44 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     entityType: 'IN_GSTIN',
     sensitivity: 'high',
     createPattern: () =>
-      /(?<![A-Za-z0-9])(\d{2}[A-Za-z]{5}\d{4}[A-Za-z][1-9A-Za-z]Z[0-9A-Za-z])(?![A-Za-z0-9])/gi,
+      /(?<![A-Za-z0-9])(\d{2}[ \t-]{0,2}[A-Za-z]{5}[ \t-]{0,2}\d{4}[ \t-]{0,2}[A-Za-z][ \t-]{0,2}[1-9A-Za-z][ \t-]{0,2}Z[ \t-]{0,2}[0-9A-Za-z])(?![A-Za-z0-9])/gi,
     captureGroup: 1,
-    evaluate: (matched, hasCue) =>
-      isValidGstin(matched)
-        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.96 }
+    evaluate: (matched, hasCue) => {
+      const compact = stripAllowedSeparators(matched);
+      const separated = hasAllowedSeparators(matched);
+      return isValidGstin(compact)
+        ? {
+            validationStatus: 'valid',
+            confidenceTier: 'confirmed',
+            baseConfidence: separated ? 0.88 : 0.96,
+          }
         : hasCue
           ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.65 }
-          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.35 },
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.35 };
+    },
   },
   {
     detectorId: 'vajra.regex.in_pan',
     entityType: 'IN_PAN',
     sensitivity: 'high',
-    createPattern: () => /(?<![A-Za-z0-9])([A-Za-z]{5}\d{4}[A-Za-z])(?![A-Za-z0-9])/gi,
+    // Flat linear patterns: contiguous/segment-spaced (5-4-1) OR single-char spaced (no nested quantifiers).
+    // Trailing (?!-[A-Za-z]) prevents prose like "alpha 2026 x-ray" from matching.
+    createPattern: () =>
+      /(?<![A-Za-z0-9])([A-Za-z]{5}[ \t-]{0,2}\d{4}[ \t-]{0,2}[A-Za-z]|(?:[A-Za-z][ \t-]){4}[A-Za-z][ \t-](?:\d[ \t-]){3}\d[ \t-][A-Za-z])(?![A-Za-z0-9])(?!-[A-Za-z])/gi,
     captureGroup: 1,
-    evaluate: (matched, hasCue) =>
-      isValidPan(matched)
-        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.95 }
+    evaluate: (matched, hasCue) => {
+      const compact = stripAllowedSeparators(matched);
+      const separated = hasAllowedSeparators(matched);
+      return isValidPan(compact)
+        ? {
+            validationStatus: 'valid',
+            confidenceTier: 'confirmed',
+            baseConfidence: separated ? 0.88 : 0.95,
+          }
         : hasCue
           ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.65 }
-          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.4 },
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.4 };
+    },
   },
   {
     detectorId: 'vajra.regex.in_aadhaar',
@@ -145,14 +170,22 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_ifsc',
     entityType: 'IN_IFSC',
     sensitivity: 'high',
-    createPattern: () => /(?<![A-Za-z0-9])([A-Za-z]{4}0[A-Za-z0-9]{6})(?![A-Za-z0-9])/gi,
+    createPattern: () =>
+      /(?<![A-Za-z0-9])([A-Za-z]{4}[ \t-]{0,2}0[ \t-]{0,2}[A-Za-z0-9]{6})(?![A-Za-z0-9])/gi,
     captureGroup: 1,
-    evaluate: (matched, hasCue) =>
-      isValidIfsc(matched)
-        ? { validationStatus: 'valid', confidenceTier: 'confirmed', baseConfidence: 0.9 }
+    evaluate: (matched, hasCue) => {
+      const compact = stripAllowedSeparators(matched);
+      const separated = hasAllowedSeparators(matched);
+      return isValidIfsc(compact)
+        ? {
+            validationStatus: 'valid',
+            confidenceTier: 'confirmed',
+            baseConfidence: separated ? 0.85 : 0.9,
+          }
         : hasCue
           ? { validationStatus: 'invalid', confidenceTier: 'probable', baseConfidence: 0.6 }
-          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.3 },
+          : { validationStatus: 'invalid', confidenceTier: 'possible', baseConfidence: 0.3 };
+    },
   },
   {
     detectorId: 'vajra.regex.in_bank_account',

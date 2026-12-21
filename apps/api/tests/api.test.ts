@@ -468,4 +468,81 @@ describe('Sentinel API (@vajra/api)', () => {
       expect(mockProvider.getCallCount()).toBe(1);
     }
   });
+
+  it('redacts cross-message same-role PAN across both messages and skips role boundaries', async () => {
+    // 1. Adjacent user messages splitting ABCPE1234F -> both fragments redacted, surrounding text intact.
+    {
+      const { logger, readLogs } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'user', content: '1234F please verify.' },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-input-redacted']).toBe('true');
+      const sentMessages = mockProvider.getCalls()[0]?.payload.messages ?? [];
+      expect(sentMessages[0]?.content).toBe('My PAN is [REDACTED_IN_PAN]');
+      expect(sentMessages[1]?.content).toBe('[REDACTED_IN_PAN] please verify.');
+      expect(readLogs()).not.toContain('ABCPE');
+      expect(readLogs()).not.toContain('1234F');
+    }
+
+    // 2. Buggy transformer leaving cross-message fragments unredacted -> egress re-scan blocks (503).
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({
+        logger,
+        provider: mockProvider,
+        redactionTransformer: (input) => ({
+          messages: [...input.messages],
+          redactedCount: 0,
+          entityTypes: [],
+        }),
+        allowUnauthenticatedForTests: true,
+      });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'user', content: '1234F please verify.' },
+          ],
+        });
+
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('egress_verification_failed');
+      expect(mockProvider.getCallCount()).toBe(0);
+    }
+
+    // 3. Role boundary (user + assistant) is never joined.
+    {
+      const { logger } = createMemoryLogger();
+      const mockProvider = createRecordingMockProvider();
+      const app = createApp({ logger, provider: mockProvider, allowUnauthenticatedForTests: true });
+      const res = await request(app)
+        .post('/v1/chat/completions')
+        .send({
+          model: 'synthetic-model-v1',
+          messages: [
+            { role: 'user', content: 'My PAN is ABCPE' },
+            { role: 'assistant', content: '1234F is a suffix example.' },
+          ],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-vajra-input-redacted']).toBeUndefined();
+      const sentMessages = mockProvider.getCalls()[0]?.payload.messages ?? [];
+      expect(sentMessages[0]?.content).toBe('My PAN is ABCPE');
+      expect(sentMessages[1]?.content).toBe('1234F is a suffix example.');
+    }
+  });
 });

@@ -192,4 +192,111 @@ describe('@vajra/pii-engine structured Indian PII detectors', () => {
     expect(barePanFinding?.validationStatus).toBe('invalid');
     expect(barePanFinding?.confidenceTier).toBe('possible');
   });
+
+  it('detects bounded spaced/hyphenated PAN, GSTIN, and IFSC without matching prose hard negatives', () => {
+    const spacedPan = `${SYNTH_PAN.slice(0, 5)} ${SYNTH_PAN.slice(5, 9)} ${SYNTH_PAN.slice(9)}`;
+    const hyphenPan = `${SYNTH_PAN.slice(0, 5)}-${SYNTH_PAN.slice(5, 9)}-${SYNTH_PAN.slice(9)}`;
+    const charSpacedPan = Array.from(SYNTH_PAN).join(' ');
+    const spacedGstin = `${SYNTH_GSTIN.slice(0, 2)} ${SYNTH_GSTIN.slice(2, 7)} ${SYNTH_GSTIN.slice(7, 11)} ${SYNTH_GSTIN.slice(11)}`;
+    const spacedIfsc = 'SBIN 0 001234';
+
+    for (const token of [spacedPan, hyphenPan, charSpacedPan]) {
+      const text = `Check ${token} now.`;
+      const res = inspectText(text);
+      const hit = res.findings.find((f) => f.entityType === 'IN_PAN');
+      expect(hit, token).toBeDefined();
+      expect(hit?.validationStatus, token).toBe('valid');
+      expect(hit?.confidenceTier, token).toBe('confirmed');
+      expect(hit !== undefined ? text.slice(hit.start, hit.end) : '', token).toBe(token);
+      expect(res.obfuscationDetected, token).toBe(false);
+    }
+
+    const gstText = `GSTIN ${spacedGstin}.`;
+    const gstHit = inspectText(gstText).findings.find((f) => f.entityType === 'IN_GSTIN');
+    expect(gstHit?.validationStatus).toBe('valid');
+    expect(gstHit !== undefined ? gstText.slice(gstHit.start, gstHit.end) : '').toBe(spacedGstin);
+
+    const ifscText = `IFSC ${spacedIfsc}.`;
+    const ifscHit = inspectText(ifscText).findings.find((f) => f.entityType === 'IN_IFSC');
+    expect(ifscHit?.validationStatus).toBe('valid');
+    expect(ifscHit !== undefined ? ifscText.slice(ifscHit.start, ifscHit.end) : '').toBe(
+      spacedIfsc,
+    );
+
+    // Bounded separator patterns must not falsely match prose hard negatives.
+    for (const clean of [
+      'Please check order 1234 at desk 5.',
+      'Model alpha 2026 x-ray calibration done.',
+      'Refer code ABCDE 9999 without suffix.',
+      'Batch 12345 67890 cleared QC.',
+    ]) {
+      expect(inspectText(clean).findings, clean).toEqual([]);
+    }
+  });
+
+  it('detects identifiers split across adjacent same-role messages and never crosses role boundaries', () => {
+    const pan = 'ABCPE1234F';
+    const uid = SYNTH_AADHAAR_DIGITS;
+
+    // 1. Space-separated cross-message PAN (user + user) preserves exact partial slices.
+    const sameRole = [
+      { role: 'user' as const, content: `My PAN is ${pan.slice(0, 5)}` },
+      { role: 'user' as const, content: `${pan.slice(5)} please verify.` },
+    ];
+    const insp1 = inspectChatMessages(sameRole);
+    const f0 = insp1[0]?.result.findings[0];
+    const f1 = insp1[1]?.result.findings[0];
+    expect(f0?.entityType).toBe('IN_PAN');
+    expect(f0?.validationStatus).toBe('valid');
+    expect(f1?.entityType).toBe('IN_PAN');
+    expect(f1?.validationStatus).toBe('valid');
+    expect(f0 !== undefined ? sameRole[0]?.content.slice(f0.start, f0.end) : '').toBe('ABCPE');
+    expect(f1 !== undefined ? sameRole[1]?.content.slice(f1.start, f1.end) : '').toBe('1234F');
+
+    // 2. Mid-token split (no space) + long prefix (>200 chars) + surrogate pair near boundary.
+    const midSplit = [
+      { role: 'user' as const, content: `${'x'.repeat(200)} 😀 ${pan.slice(0, 4)}` },
+      { role: 'user' as const, content: `${pan.slice(4)} done.` },
+    ];
+    const inspMid = inspectChatMessages(midSplit);
+    const m0 = inspMid[0]?.result.findings[0];
+    const m1 = inspMid[1]?.result.findings[0];
+    expect(m0 !== undefined ? midSplit[0]?.content.slice(m0.start, m0.end) : '').toBe('ABCP');
+    expect(m1 !== undefined ? midSplit[1]?.content.slice(m1.start, m1.end) : '').toBe('E1234F');
+
+    // 3. Cross-message Aadhaar split (user + user) & Phone split.
+    const uidSplit = [
+      { role: 'user' as const, content: `UID ${uid.slice(0, 4)} ${uid.slice(4, 8)}` },
+      { role: 'user' as const, content: `${uid.slice(8)} attached.` },
+    ];
+    const inspUid = inspectChatMessages(uidSplit);
+    expect(inspUid[0]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
+    expect(inspUid[1]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
+
+    // 4. Role boundaries MUST NEVER be joined (user + assistant, system + user).
+    const crossRoleUA = [
+      { role: 'user' as const, content: `My PAN is ${pan.slice(0, 5)}` },
+      { role: 'assistant' as const, content: `${pan.slice(5)} is the format.` },
+    ];
+    const inspUA = inspectChatMessages(crossRoleUA);
+    expect(inspUA[0]?.result.findings).toEqual([]);
+    expect(inspUA[1]?.result.findings).toEqual([]);
+
+    const crossRoleSU = [
+      { role: 'system' as const, content: `Prefix ${uid.slice(0, 4)} ${uid.slice(4, 8)}` },
+      { role: 'user' as const, content: `${uid.slice(8)} reference.` },
+    ];
+    const inspSU = inspectChatMessages(crossRoleSU);
+    expect(inspSU[0]?.result.findings).toEqual([]);
+    expect(inspSU[1]?.result.findings).toEqual([]);
+
+    // 5. Obfuscation across boundary propagates to both touched messages.
+    const obfSplit = [
+      { role: 'user' as const, content: 'My PAN is A\u200BBCPE' },
+      { role: 'user' as const, content: '1234F please verify.' },
+    ];
+    const inspObf = inspectChatMessages(obfSplit);
+    expect(inspObf[0]?.result.obfuscationDetected).toBe(true);
+    expect(inspObf[1]?.result.obfuscationDetected).toBe(true);
+  });
 });
