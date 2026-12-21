@@ -10,6 +10,7 @@
     { "path": "../config" },
     { "path": "../database" },
     { "path": "../auth" },
+    { "path": "../pii-engine" },
     { "path": "../warden" },
     { "path": "../testkit" },
     { "path": "../../apps/api" }

@@ -47,11 +47,13 @@ export async function runEc0001BlockedNoEgress(
   const makeApp = (
     provider: ReturnType<typeof createRecordingMockProvider>,
     policyEngine?: PolicyEngine,
+    redactionTransformer?: null,
   ) =>
     createApp({
       logger,
       provider,
       policyEngine,
+      ...(redactionTransformer === null ? { redactionTransformer: null } : {}),
       ...(authenticated
         ? { auth: options.auth, repository: options.repository, rateLimitMaxRequests: 1000 }
         : { allowUnauthenticatedForTests: true }),
@@ -197,7 +199,7 @@ export async function runEc0001BlockedNoEgress(
         };
       },
     };
-    const app = makeApp(mockProvider, redactEngine);
+    const app = makeApp(mockProvider, redactEngine, null);
     const res = await postChat(app, buildAllowedChatRequest());
     const callCount = mockProvider.getCallCount();
     blockedRequestsReachingProvider += callCount;

@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import type { ChatCompletionRequest, DecisionLevel, PolicyDecision } from '@vajra/shared-types';
+import type {
+  ChatCompletionRequest,
+  DecisionLevel,
+  PiiInspectionResult,
+  PolicyDecision,
+} from '@vajra/shared-types';
 import { maxRestriction } from './lattice.js';
 
 export const PHASE0_POLICY_VERSION = 'phase0-stub-v0.1.0';
@@ -10,6 +15,10 @@ export const PHASE0_REVIEW_MARKER = '[VAJRA_TEST_REVIEW]';
 export interface PolicyEngine {
   readonly policyVersion: string;
   evaluate(request: ChatCompletionRequest): PolicyDecision;
+  evaluateWithInspection?(
+    request: ChatCompletionRequest,
+    inspections: readonly PiiInspectionResult[],
+  ): PolicyDecision;
 }
 
 /**

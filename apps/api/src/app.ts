@@ -8,6 +8,7 @@ import {
   InvalidAuditCursorError,
   type SentinelRepository,
 } from '@vajra/database';
+import { inspectChatMessages, inspectText } from '@vajra/pii-engine';
 import {
   auditEventsQuerySchema,
   chatCompletionRequestSchema,
@@ -17,13 +18,26 @@ import {
   policyDecisionSchema,
   uuidParamSchema,
   type ApiErrorResponse,
+  type ChatMessage,
   type HealthLiveResponse,
   type HealthReadyResponse,
   type IdempotentReplayResponse,
   type LlmProvider,
   type PendingApprovalResponse,
+  type PiiFinding,
 } from '@vajra/shared-types';
-import { phase0PolicyEngine, type PolicyEngine } from '@vajra/warden';
+import {
+  redactChatMessages,
+  redactText,
+  type RedactionMode,
+  type VaultService,
+} from '@vajra/vault';
+import {
+  evaluateOutputPolicy,
+  isActionablePiiFinding,
+  phase2PolicyEngine,
+  type PolicyEngine,
+} from '@vajra/warden';
 import { createApiKeyAuthMiddleware, createScopeGuard, getAuthContext } from './middleware/auth.js';
 import {
   createApiKeyRateLimiter,
@@ -42,6 +56,23 @@ export interface SentinelAuthOptions {
   readonly cache?: VerifiedKeyCache | undefined;
 }
 
+export interface ChatRedactionTransformerInput {
+  readonly messages: readonly ChatMessage[];
+  readonly findingsByMessage: readonly (readonly PiiFinding[])[];
+  readonly tenantId: string;
+  readonly requestId: string;
+}
+
+export interface ChatRedactionTransformerResult {
+  readonly messages: ChatMessage[];
+  readonly redactedCount: number;
+  readonly entityTypes: readonly string[];
+}
+
+export type ChatRedactionTransformer = (
+  input: ChatRedactionTransformerInput,
+) => Promise<ChatRedactionTransformerResult> | ChatRedactionTransformerResult;
+
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
@@ -56,6 +87,14 @@ export interface CreateAppOptions {
   readonly rateLimitTenantMaxRequests?: number | undefined;
   readonly rateLimitApiKeyMaxRequests?: number | undefined;
   readonly maxConcurrentRequests?: number | undefined;
+  readonly redactionMode?: RedactionMode | undefined;
+  readonly vault?: VaultService | undefined;
+  /**
+   * Optional override for redaction execution. Leave undefined for default Vault masking
+   * (or tokenization when `redactionMode: 'tokenize'` and `vault` are provided).
+   * Pass `null` in tests to verify fail-closed 503 when redaction is unavailable.
+   */
+  readonly redactionTransformer?: ChatRedactionTransformer | null | undefined;
   /**
    * Explicit test-only escape hatch for Phase 0 seam tests (e.g. EC-0001).
    * Forbidden when NODE_ENV === 'production'. Read routes still require auth.
@@ -115,12 +154,65 @@ export function createApp(options: CreateAppOptions): Express {
   const app = express();
   const logger = options.logger;
   const provider = options.provider ?? createUnconfiguredProvider();
-  const policyEngine = options.policyEngine ?? phase0PolicyEngine;
+  const policyEngine = options.policyEngine ?? phase2PolicyEngine;
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
   const repository = options.repository;
   const authEnabled = options.auth !== undefined;
   const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
+  const redactionMode = options.redactionMode ?? 'mask';
+
+  const defaultRedactionTransformer: ChatRedactionTransformer | null =
+    options.redactionTransformer !== undefined
+      ? options.redactionTransformer
+      : redactionMode === 'tokenize'
+        ? options.vault !== undefined
+          ? async (input) => {
+              const vault = options.vault;
+              if (vault === undefined) {
+                throw new Error('Vault service unavailable.');
+              }
+              const outMessages: ChatMessage[] = [];
+              const types = new Set<string>();
+              let redactedCount = 0;
+              for (let i = 0; i < input.messages.length; i += 1) {
+                const msg = input.messages[i];
+                const findings = input.findingsByMessage[i] ?? [];
+                if (msg === undefined) {
+                  continue;
+                }
+                const applied = await vault.applyRedaction({
+                  text: msg.content,
+                  findings,
+                  mode: 'tokenize',
+                  tenantId: input.tenantId,
+                  requestId: input.requestId,
+                });
+                outMessages.push({ role: msg.role, content: applied.redactedText });
+                redactedCount += applied.records.length;
+                for (const rec of applied.records) {
+                  types.add(rec.entityType);
+                }
+              }
+              return { messages: outMessages, redactedCount, entityTypes: [...types] };
+            }
+          : null
+        : (input) => {
+            const redacted = redactChatMessages(input.messages, input.findingsByMessage, 'mask');
+            const types = new Set<string>();
+            let redactedCount = 0;
+            for (const item of redacted) {
+              redactedCount += item.records.length;
+              for (const rec of item.records) {
+                types.add(rec.entityType);
+              }
+            }
+            return {
+              messages: redacted.map((item) => item.message),
+              redactedCount,
+              entityTypes: [...types],
+            };
+          };
 
   app.disable('x-powered-by');
   app.set('trust proxy', options.trustProxy ?? false);
@@ -383,10 +475,18 @@ export function createApp(options: CreateAppOptions): Express {
       }
     };
 
+    // Original-preserving PII inspection (no raw PII values returned or logged).
+    const messageInspections = inspectChatMessages(parsedRequest.data.messages);
+    const inspectionResults = messageInspections.map((entry) => entry.result);
+
     // Deterministic Warden gate — fail closed on exception or invalid decision schema.
     let decisionResult: ReturnType<typeof policyDecisionSchema.safeParse>;
     try {
-      decisionResult = policyDecisionSchema.safeParse(policyEngine.evaluate(parsedRequest.data));
+      const evaluated =
+        policyEngine.evaluateWithInspection !== undefined
+          ? policyEngine.evaluateWithInspection(parsedRequest.data, inspectionResults)
+          : policyEngine.evaluate(parsedRequest.data);
+      decisionResult = policyDecisionSchema.safeParse(evaluated);
     } catch (err) {
       logger.error(
         {
@@ -535,34 +635,85 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
-    // Vault redaction is implemented in Phase 2. Fail closed rather than sending unredacted data.
+    // Strip caller-supplied internal metadata before crossing the provider boundary.
+    const { metadata: _internalMetadata, ...rawProviderPayload } = parsedRequest.data;
+    let outboundPayload = rawProviderPayload;
+
     if (decision.decision === 'ALLOW_REDACTED') {
-      const persisted = await safeRecordDecision('failed', 503, true);
-      if (!persisted) {
-        const errorBody: ApiErrorResponse = {
+      if (defaultRedactionTransformer === null) {
+        const persisted = await safeRecordDecision('failed', 503, true);
+        if (!persisted) {
+          res.status(503).json({
+            error: {
+              code: 'persistence_unavailable',
+              type: 'service_unavailable',
+              message: 'Decision persistence failed; request was blocked fail-closed.',
+              requestId,
+              decisionId: decision.decisionId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        res.status(503).json({
           error: {
-            code: 'persistence_unavailable',
+            code: 'redaction_unavailable',
             type: 'service_unavailable',
-            message: 'Decision persistence failed; request was blocked fail-closed.',
+            message: 'Redaction transformer is not configured; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+            ruleIds: decision.ruleIds,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      try {
+        const findingsByMessage = inspectionResults.map((entry) =>
+          entry.findings.filter(isActionablePiiFinding),
+        );
+        const transformed = await defaultRedactionTransformer({
+          messages: rawProviderPayload.messages,
+          findingsByMessage,
+          tenantId: auth?.tenantId ?? '00000000-0000-4000-8000-000000000000',
+          requestId: persistedRequestId ?? requestId,
+        });
+        outboundPayload = {
+          ...rawProviderPayload,
+          messages: transformed.messages,
+        };
+        res.setHeader('x-vajra-input-redacted', 'true');
+        logger.info(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            redactedCount: transformed.redactedCount,
+            entityTypes: transformed.entityTypes,
+            redactionMode,
+          },
+          'vault_input_redacted',
+        );
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            decisionId: decision.decisionId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'vault_redaction_failed_closed',
+        );
+        await safeRecordDecision('failed', 503, true);
+        res.status(503).json({
+          error: {
+            code: 'redaction_failed',
+            type: 'service_unavailable',
+            message: 'Redaction failed; request was blocked fail-closed.',
             requestId,
             decisionId: decision.decisionId,
           },
-        };
-        res.status(503).json(errorBody);
+        } satisfies ApiErrorResponse);
         return;
       }
-      const errorBody: ApiErrorResponse = {
-        error: {
-          code: 'redaction_unavailable',
-          type: 'service_unavailable',
-          message: 'Redaction transformer is not configured; request was blocked fail-closed.',
-          requestId,
-          decisionId: decision.decisionId,
-          ruleIds: decision.ruleIds,
-        },
-      };
-      res.status(503).json(errorBody);
-      return;
     }
 
     // Persist decision BEFORE outbound provider egress; fail closed if audit write fails.
@@ -582,13 +733,11 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     try {
-      // Strip caller-supplied internal metadata before crossing the provider boundary.
-      const { metadata: _internalMetadata, ...providerPayload } = parsedRequest.data;
       const rawProviderResponse = await provider.complete({
         requestId,
         decisionId: decision.decisionId,
         endpoint: '/v1/chat/completions',
-        payload: providerPayload,
+        payload: outboundPayload,
       });
 
       const validatedResponse = chatCompletionResponseSchema.safeParse(rawProviderResponse);
@@ -617,11 +766,71 @@ export function createApp(options: CreateAppOptions): Express {
         return;
       }
 
+      // Deterministic outbound response inspection (Output DLP).
+      let outputRedactedCount = 0;
+      const sanitizedChoices = [];
+      for (const choice of validatedResponse.data.choices) {
+        const outInspection = inspectText(choice.message.content);
+        const outDecision = evaluateOutputPolicy(outInspection);
+        if (outDecision.action === 'block') {
+          logger.info(
+            {
+              requestId,
+              ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+              decisionId: decision.decisionId,
+              ruleIds: outDecision.ruleIds,
+            },
+            'output_dlp_blocked',
+          );
+          await safeFinalize(
+            'failed',
+            503,
+            'output.policy_blocked',
+            'blocked',
+            decision.policyVersion,
+          );
+          res.status(503).json({
+            error: {
+              code: 'output_policy_violation',
+              type: 'policy_violation',
+              message: 'Provider output contained restricted sensitive data and was blocked.',
+              requestId,
+              decisionId: decision.decisionId,
+              ruleIds: [...outDecision.ruleIds],
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        if (outDecision.action === 'mask') {
+          const masked = redactText(choice.message.content, outDecision.findings, 'mask');
+          outputRedactedCount += masked.records.length;
+          sanitizedChoices.push({
+            ...choice,
+            message: { ...choice.message, content: masked.redactedText },
+          });
+        } else {
+          sanitizedChoices.push(choice);
+        }
+      }
+
+      if (outputRedactedCount > 0) {
+        res.setHeader('x-vajra-output-redacted', 'true');
+        logger.info(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            outputRedactedCount,
+          },
+          'output_dlp_redacted',
+        );
+      }
+
       const finalized = await safeFinalize(
         'completed',
         200,
         'request.completed',
-        'ok',
+        outputRedactedCount > 0 ? 'ok_output_redacted' : 'ok',
         decision.policyVersion,
       );
       if (!finalized) {
@@ -638,7 +847,7 @@ export function createApp(options: CreateAppOptions): Express {
         return;
       }
 
-      res.status(200).json(validatedResponse.data);
+      res.status(200).json({ ...validatedResponse.data, choices: sanitizedChoices });
     } catch (err) {
       logger.error(
         {

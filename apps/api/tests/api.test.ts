@@ -12,6 +12,11 @@ import {
   createRecordingMockProvider,
 } from '@vajra/testkit';
 import type { PolicyDecision } from '@vajra/shared-types';
+import {
+  createInMemoryTokenMappingStore,
+  createLocalEnvKms,
+  createVaultService,
+} from '@vajra/vault';
 import type { PolicyEngine } from '@vajra/warden';
 
 function createMemoryLogger() {
@@ -215,6 +220,76 @@ describe('Sentinel API (@vajra/api)', () => {
     const res = await request(app).post('/v1/chat/completions').send(buildAllowedChatRequest());
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('invalid_policy_decision');
+    expect(mockProvider.getCallCount()).toBe(0);
+  });
+
+  it('tokenizes actionable PII with Vault and stores encrypted mapping without leaking raw PII', async () => {
+    const { logger, readLogs } = createMemoryLogger();
+    const mockProvider = createRecordingMockProvider();
+    const synthPan = 'ABCPZ1234K';
+    const vault = createVaultService({
+      kms: createLocalEnvKms({
+        activeKeyId: 'test-key-v1',
+        keys: { 'test-key-v1': crypto.randomBytes(32) },
+      }),
+      mappingStore: createInMemoryTokenMappingStore(),
+    });
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      redactionMode: 'tokenize',
+      vault,
+      allowUnauthenticatedForTests: true,
+    });
+
+    const res = await request(app)
+      .post('/v1/chat/completions')
+      .send(buildAllowedChatRequest(`Verify synthetic PAN ${synthPan}.`));
+
+    expect(res.status).toBe(200);
+    expect(res.headers['x-vajra-input-redacted']).toBe('true');
+    expect(mockProvider.getCallCount()).toBe(1);
+    const sentContent = mockProvider.getCalls()[0]?.payload.messages[0]?.content ?? '';
+    expect(sentContent).toMatch(/<<VAJRA_TOK_IN_PAN_[a-f0-9]{16}>>/);
+    expect(sentContent).not.toContain(synthPan);
+    expect(readLogs()).not.toContain(synthPan);
+
+    const requestId = res.headers['x-request-id'];
+    expect(typeof requestId).toBe('string');
+    if (typeof requestId !== 'string') {
+      throw new Error('Expected x-request-id response header to be a string.');
+    }
+    const restored = await vault.reidentify({
+      text: sentContent,
+      tenantId: '00000000-0000-4000-8000-000000000000',
+      requestId,
+      authorization: {
+        authorized: true,
+        tenantId: '00000000-0000-4000-8000-000000000000',
+        requestId,
+        purpose: 'api-test-verify',
+      },
+    });
+    expect(restored.restoredCount).toBe(1);
+    expect(restored.text).toBe(`Verify synthetic PAN ${synthPan}.`);
+  });
+
+  it('fails closed with 503 when redactionMode is tokenize without a configured Vault', async () => {
+    const { logger } = createMemoryLogger();
+    const mockProvider = createRecordingMockProvider();
+    const app = createApp({
+      logger,
+      provider: mockProvider,
+      redactionMode: 'tokenize',
+      allowUnauthenticatedForTests: true,
+    });
+
+    const res = await request(app)
+      .post('/v1/chat/completions')
+      .send(buildAllowedChatRequest('Verify synthetic PAN ABCPZ1234K.'));
+
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('redaction_unavailable');
     expect(mockProvider.getCallCount()).toBe(0);
   });
 });
