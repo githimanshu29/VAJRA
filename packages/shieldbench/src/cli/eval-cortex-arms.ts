@@ -30,6 +30,15 @@ const CASSETTE_PATH = path.resolve(
 
 const modeArg = process.argv.find((arg) => arg.startsWith('--mode='))?.slice('--mode='.length);
 const mode = modeArg ?? process.argv[2] ?? 'deterministic';
+// Take the last --delay-ms flag so callers can override the package.json default.
+const delayArgs = process.argv.filter((arg) => arg.startsWith('--delay-ms='));
+const lastDelayArg = delayArgs[delayArgs.length - 1];
+const parsedDelayMs =
+  lastDelayArg !== undefined ? Number(lastDelayArg.slice('--delay-ms='.length)) : 0;
+const delayMs =
+  Number.isFinite(parsedDelayMs) && parsedDelayMs >= 0 && parsedDelayMs <= 60_000
+    ? Math.trunc(parsedDelayMs)
+    : 0;
 
 const deriveDeterministicCaseKey = (ctx: {
   readonly state: {
@@ -118,6 +127,10 @@ if (mode === 'record-synthetic-fixture') {
       outputCostPer1kUsd: liveCfg.outputCostPer1kUsd,
       experimentId: `live-${liveCfg.model}`,
       budget: { maxWallClockMs: 20_000, maxRetries: 1, maxTokens: 8_192 },
+      delayMs,
+      onProgress: (msg) => {
+        console.error(`[eval:cortex:live] ${msg}`);
+      },
     });
     console.log(JSON.stringify(report, null, 2));
   } else {
@@ -155,10 +168,22 @@ if (mode === 'record-synthetic-fixture') {
       );
       process.exitCode = 1;
     } else {
+      let failoverCount = 0;
       const adapter = createFailoverCortexAdapter({
         adapters: failoverAdapters,
         cooldownMs: Number(process.env['LLM_FAILOVER_COOLDOWN_MS'] ?? '60000'),
+        onFailover: (ev) => {
+          failoverCount += 1;
+          console.error(
+            `[eval:cortex:live] failover #${String(failoverCount)} ${ev.fromProvider}->${ev.toProvider} (${ev.reason})`,
+          );
+        },
       });
+      if (delayMs > 0) {
+        console.error(
+          `[eval:cortex:live] pacing enabled: interCaseDelayMs=${String(delayMs)}, interArmDelayMs=${String(Math.floor(delayMs / 2))}`,
+        );
+      }
       const report = await runThreeArmCortexComparison({
         source: 'live',
         adapter,
@@ -166,7 +191,12 @@ if (mode === 'record-synthetic-fixture') {
         outputCostPer1kUsd: 0,
         experimentId: `live-${failoverAdapters.map((a) => a.id).join('-')}`,
         budget: { maxWallClockMs: 20_000, maxRetries: 1, maxTokens: 8_192 },
+        delayMs,
+        onProgress: (msg) => {
+          console.error(`[eval:cortex:live] ${msg}`);
+        },
       });
+      console.error(`[eval:cortex:live] totalFailovers=${String(failoverCount)}`);
       console.log(JSON.stringify(report, null, 2));
     }
   }
