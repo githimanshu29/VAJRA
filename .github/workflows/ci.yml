@@ -1,0 +1,95 @@
+name: VAJRA CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature*'
+      - 'feature/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Quality, Tests & ShieldBench Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run property-based tests
+        run: npm run test:property
+
+      - name: Run ShieldBench smoke evaluation (EC-0001, EC-0002)
+        run: npm run eval:smoke
+
+      - name: Run ShieldBench PII benchmark (EC-0003)
+        run: npm run eval:pii
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+  integration:
+    name: PostgreSQL + pgvector Integration & RLS Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Run Testcontainers integration tests
+        run: npm run test:integration
+
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

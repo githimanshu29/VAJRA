@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared-types" },
+    { "path": "./packages/config" },
+    { "path": "./packages/database" },
+    { "path": "./packages/auth" },
+    { "path": "./packages/pii-engine" },
+    { "path": "./packages/vault" },
+    { "path": "./packages/warden" },
+    { "path": "./packages/lexicon" },
+    { "path": "./packages/testkit" },
+    { "path": "./apps/api" },
+    { "path": "./packages/shieldbench" }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../shared-types" },
+    { "path": "../config" },
+    { "path": "../database" },
+    { "path": "../auth" },
+    { "path": "../lexicon" },
+    { "path": "../pii-engine" },
+    { "path": "../warden" },
+    { "path": "../testkit" },
+    { "path": "../../apps/api" }
+  ],
+  "include": ["src/**/*.ts"]
+}

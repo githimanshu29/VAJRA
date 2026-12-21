@@ -1,0 +1,1122 @@
+import crypto from 'node:crypto';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
+import type { Logger } from 'pino';
+import type { ApiKeyLookupRepository, VerifiedKeyCache } from '@vajra/auth';
+import {
+  computeRequestFingerprint,
+  InvalidAuditCursorError,
+  type SentinelRepository,
+} from '@vajra/database';
+import { inspectChatMessages, inspectText } from '@vajra/pii-engine';
+import {
+  auditEventsQuerySchema,
+  chatCompletionRequestSchema,
+  chatCompletionResponseSchema,
+  formatSafeZodIssues,
+  idempotencyKeySchema,
+  policyDecisionSchema,
+  uuidParamSchema,
+  type ApiErrorResponse,
+  type ChatMessage,
+  type HealthLiveResponse,
+  type HealthReadyResponse,
+  type IdempotentReplayResponse,
+  type LlmProvider,
+  type PendingApprovalResponse,
+  type PiiFinding,
+} from '@vajra/shared-types';
+import {
+  redactChatMessages,
+  redactText,
+  type RedactionMode,
+  type VaultService,
+} from '@vajra/vault';
+import {
+  evaluateOutputPolicy,
+  isActionablePiiFinding,
+  phase2PolicyEngine,
+  type PolicyEngine,
+} from '@vajra/warden';
+import { createApiKeyAuthMiddleware, createScopeGuard, getAuthContext } from './middleware/auth.js';
+import {
+  createApiKeyRateLimiter,
+  createApiRateLimiter,
+  createConcurrencyLimiter,
+  createTenantRateLimiter,
+} from './middleware/limits.js';
+
+export const SERVICE_NAME = 'vajra-sentinel';
+export const SERVICE_VERSION = '0.1.0';
+
+export type ReadinessCheck = () => Promise<boolean> | boolean;
+
+export interface SentinelAuthOptions {
+  readonly repository: ApiKeyLookupRepository;
+  readonly cache?: VerifiedKeyCache | undefined;
+}
+
+export interface ChatRedactionTransformerInput {
+  readonly messages: readonly ChatMessage[];
+  readonly findingsByMessage: readonly (readonly PiiFinding[])[];
+  readonly tenantId: string;
+  readonly requestId: string;
+}
+
+export interface ChatRedactionTransformerResult {
+  readonly messages: ChatMessage[];
+  readonly redactedCount: number;
+  readonly entityTypes: readonly string[];
+}
+
+export type ChatRedactionTransformer = (
+  input: ChatRedactionTransformerInput,
+) => Promise<ChatRedactionTransformerResult> | ChatRedactionTransformerResult;
+
+export interface CreateAppOptions {
+  readonly logger: Logger;
+  readonly provider?: LlmProvider | undefined;
+  readonly policyEngine?: PolicyEngine | undefined;
+  readonly bodyLimit?: string | undefined;
+  readonly trustProxy?: boolean | number | undefined;
+  readonly readinessChecks?: Readonly<Record<string, ReadinessCheck>> | undefined;
+  readonly auth?: SentinelAuthOptions | undefined;
+  readonly repository?: SentinelRepository | undefined;
+  readonly rateLimitWindowMs?: number | undefined;
+  readonly rateLimitMaxRequests?: number | undefined;
+  readonly rateLimitTenantMaxRequests?: number | undefined;
+  readonly rateLimitApiKeyMaxRequests?: number | undefined;
+  readonly maxConcurrentRequests?: number | undefined;
+  readonly redactionMode?: RedactionMode | undefined;
+  readonly vault?: VaultService | undefined;
+  /**
+   * Optional override for redaction execution. Leave undefined for default Vault masking
+   * (or tokenization when `redactionMode: 'tokenize'` and `vault` are provided).
+   * Pass `null` in tests to verify fail-closed 503 when redaction is unavailable.
+   */
+  readonly redactionTransformer?: ChatRedactionTransformer | null | undefined;
+  /**
+   * Explicit test-only escape hatch for Phase 0 seam tests (e.g. EC-0001).
+   * Forbidden when NODE_ENV === 'production'. Read routes still require auth.
+   */
+  readonly allowUnauthenticatedForTests?: boolean | undefined;
+}
+
+/**
+ * Default fail-closed provider used when no external LLM adapter is wired.
+ * Prevents unintended outbound egress during Phase 0/1.
+ */
+export function createUnconfiguredProvider(): LlmProvider {
+  return {
+    providerId: 'unconfigured',
+    complete(): Promise<never> {
+      return Promise.reject(new Error('No LLM provider adapter is configured.'));
+    },
+  };
+}
+
+function getRequestId(res: Response): string {
+  const value: unknown = res.locals['requestId'];
+  return typeof value === 'string' ? value : crypto.randomUUID();
+}
+
+function getMatchedRouteTemplate(req: Request): string {
+  const route: unknown = req.route;
+  if (
+    typeof route === 'object' &&
+    route !== null &&
+    'path' in route &&
+    typeof route.path === 'string'
+  ) {
+    return `${req.baseUrl}${route.path}`;
+  }
+  return 'unmatched';
+}
+
+function isMalformedJsonError(err: unknown): boolean {
+  return err instanceof SyntaxError && 'status' in err && err.status === 400;
+}
+
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  return (
+    ('type' in err && err.type === 'entity.too.large') || ('status' in err && err.status === 413)
+  );
+}
+
+export function createApp(options: CreateAppOptions): Express {
+  if (options.allowUnauthenticatedForTests === true && process.env['NODE_ENV'] === 'production') {
+    throw new Error('allowUnauthenticatedForTests must never be enabled in production.');
+  }
+
+  const app = express();
+  const logger = options.logger;
+  const provider = options.provider ?? createUnconfiguredProvider();
+  const policyEngine = options.policyEngine ?? phase2PolicyEngine;
+  const bodyLimit = options.bodyLimit ?? '100kb';
+  const readinessChecks = options.readinessChecks ?? {};
+  const repository = options.repository;
+  const authEnabled = options.auth !== undefined;
+  const allowUnauthenticatedForTests = options.allowUnauthenticatedForTests === true;
+  const redactionMode = options.redactionMode ?? 'mask';
+
+  const defaultRedactionTransformer: ChatRedactionTransformer | null =
+    options.redactionTransformer !== undefined
+      ? options.redactionTransformer
+      : redactionMode === 'tokenize'
+        ? options.vault !== undefined
+          ? async (input) => {
+              const vault = options.vault;
+              if (vault === undefined) {
+                throw new Error('Vault service unavailable.');
+              }
+              const outMessages: ChatMessage[] = [];
+              const types = new Set<string>();
+              let redactedCount = 0;
+              for (let i = 0; i < input.messages.length; i += 1) {
+                const msg = input.messages[i];
+                const findings = input.findingsByMessage[i] ?? [];
+                if (msg === undefined) {
+                  continue;
+                }
+                const applied = await vault.applyRedaction({
+                  text: msg.content,
+                  findings,
+                  mode: 'tokenize',
+                  tenantId: input.tenantId,
+                  requestId: input.requestId,
+                });
+                outMessages.push({ role: msg.role, content: applied.redactedText });
+                redactedCount += applied.records.length;
+                for (const rec of applied.records) {
+                  types.add(rec.entityType);
+                }
+              }
+              return { messages: outMessages, redactedCount, entityTypes: [...types] };
+            }
+          : null
+        : (input) => {
+            const redacted = redactChatMessages(input.messages, input.findingsByMessage, 'mask');
+            const types = new Set<string>();
+            let redactedCount = 0;
+            for (const item of redacted) {
+              redactedCount += item.records.length;
+              for (const rec of item.records) {
+                types.add(rec.entityType);
+              }
+            }
+            return {
+              messages: redacted.map((item) => item.message),
+              redactedCount,
+              entityTypes: [...types],
+            };
+          };
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', options.trustProxy ?? false);
+  app.use(helmet());
+
+  // Always assign a server-owned UUID request ID and log only the matched route template
+  // (never raw URL paths or caller-supplied request IDs that could carry PII).
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = crypto.randomUUID();
+    res.locals['requestId'] = requestId;
+    res.setHeader('x-request-id', requestId);
+
+    const startedAt = process.hrtime.bigint();
+    res.on('finish', () => {
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+      const auth = getAuthContext(res);
+      logger.info(
+        {
+          requestId,
+          ...(auth !== undefined ? { tenantId: auth.tenantId, apiKeyId: auth.apiKeyId } : {}),
+          method: req.method,
+          route: getMatchedRouteTemplate(req),
+          statusCode: res.statusCode,
+          durationMs: Math.round(durationMs * 100) / 100,
+        },
+        'http_request_completed',
+      );
+    });
+
+    next();
+  });
+
+  app.use(express.json({ limit: bodyLimit, strict: true }));
+
+  app.get('/health/live', (_req: Request, res: Response) => {
+    const body: HealthLiveResponse = {
+      status: 'live',
+      service: SERVICE_NAME,
+      version: SERVICE_VERSION,
+      timestamp: new Date().toISOString(),
+    };
+    res.status(200).json(body);
+  });
+
+  app.get('/health/ready', async (_req: Request, res: Response) => {
+    const checks: Record<string, { status: 'ok' | 'error' }> = {};
+    let allReady = true;
+
+    for (const [name, check] of Object.entries(readinessChecks)) {
+      try {
+        const ok = await check();
+        checks[name] = { status: ok ? 'ok' : 'error' };
+        if (!ok) {
+          allReady = false;
+        }
+      } catch {
+        checks[name] = { status: 'error' };
+        allReady = false;
+      }
+    }
+
+    const body: HealthReadyResponse = {
+      status: allReady ? 'ready' : 'not_ready',
+      service: SERVICE_NAME,
+      version: SERVICE_VERSION,
+      timestamp: new Date().toISOString(),
+      checks,
+    };
+    res.status(allReady ? 200 : 503).json(body);
+  });
+
+  // Protect all /v1/* routes with bounded concurrency, rate limiting, and fail-closed auth.
+  const concurrencyLimiter = createConcurrencyLimiter({
+    maxConcurrent: options.maxConcurrentRequests,
+    getRequestId,
+  });
+  const rateLimiter = createApiRateLimiter({
+    windowMs: options.rateLimitWindowMs,
+    maxRequests: options.rateLimitMaxRequests,
+    getRequestId,
+  });
+
+  app.use('/v1', concurrencyLimiter, rateLimiter);
+
+  if (options.auth !== undefined) {
+    const tenantRateLimiter = createTenantRateLimiter({
+      windowMs: options.rateLimitWindowMs,
+      maxRequests: options.rateLimitTenantMaxRequests ?? options.rateLimitMaxRequests,
+      getRequestId,
+    });
+    const apiKeyRateLimiter = createApiKeyRateLimiter({
+      windowMs: options.rateLimitWindowMs,
+      maxRequests: options.rateLimitApiKeyMaxRequests,
+      getRequestId,
+    });
+
+    app.use(
+      '/v1',
+      createApiKeyAuthMiddleware({
+        repository: options.auth.repository,
+        cache: options.auth.cache,
+        logger,
+        getRequestId,
+      }),
+      tenantRateLimiter,
+      apiKeyRateLimiter,
+    );
+  } else if (!allowUnauthenticatedForTests) {
+    app.use('/v1', (_req: Request, res: Response) => {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'invalid_api_key',
+          type: 'authentication_error',
+          message: 'Valid API key credentials are required.',
+          requestId: getRequestId(res),
+        },
+      };
+      res.status(401).json(errorBody);
+    });
+  }
+
+  const chatScopeMiddleware = authEnabled
+    ? createScopeGuard(['chat:complete'], getRequestId)
+    : (_req: Request, _res: Response, next: NextFunction) => {
+        next();
+      };
+
+  app.post('/v1/chat/completions', chatScopeMiddleware, async (req: Request, res: Response) => {
+    const requestId = getRequestId(res);
+    const auth = getAuthContext(res);
+
+    const rawIdempotencyKey = req.header('idempotency-key');
+    let idempotencyKey: string | undefined;
+    if (rawIdempotencyKey !== undefined) {
+      const parsedKey = idempotencyKeySchema.safeParse(rawIdempotencyKey);
+      if (!parsedKey.success) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'invalid_idempotency_key',
+            type: 'invalid_request_error',
+            message: 'Idempotency-Key header failed format validation.',
+            requestId,
+          },
+        };
+        res.status(400).json(errorBody);
+        return;
+      }
+      idempotencyKey = parsedKey.data;
+    }
+
+    const parsedRequest = chatCompletionRequestSchema.safeParse(req.body);
+    if (!parsedRequest.success) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'invalid_request',
+          type: 'invalid_request_error',
+          message: 'Request body failed schema validation.',
+          requestId,
+          issues: formatSafeZodIssues(parsedRequest.error),
+        },
+      };
+      res.status(400).json(errorBody);
+      return;
+    }
+
+    let persistedRequestId: string | undefined;
+    if (repository !== undefined && auth !== undefined) {
+      try {
+        const requestHash = computeRequestFingerprint(parsedRequest.data);
+        const began = await repository.beginChatRequest({
+          tenantId: auth.tenantId,
+          applicationId: auth.applicationId,
+          apiKeyId: auth.apiKeyId,
+          correlationId: requestId,
+          idempotencyKey,
+          requestHash,
+          model: parsedRequest.data.model,
+          purpose: parsedRequest.data.metadata?.purpose,
+        });
+        if (!began.created) {
+          if (began.matched) {
+            res.setHeader('x-idempotency-replayed', 'true');
+            res.setHeader('x-vajra-request-id', began.existing.id);
+            const replayBody: IdempotentReplayResponse = {
+              idempotentReplay: true,
+              request: began.existing,
+            };
+            res.status(200).json(replayBody);
+            return;
+          }
+          const errorBody: ApiErrorResponse = {
+            error: {
+              code: 'idempotency_conflict',
+              type: 'conflict_error',
+              message:
+                'A request with this Idempotency-Key already exists with a different payload.',
+              requestId,
+            },
+          };
+          res.status(409).json(errorBody);
+          return;
+        }
+        persistedRequestId = began.requestId;
+        res.setHeader('x-vajra-request-id', persistedRequestId);
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'request_persistence_failed_closed',
+        );
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Request persistence failed; request was blocked fail-closed.',
+            requestId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+    }
+
+    const safeFinalize = async (
+      status: 'failed' | 'completed',
+      httpStatus: number,
+      eventType: string,
+      outcome: string,
+      policyVersion?: string,
+    ): Promise<boolean> => {
+      if (repository === undefined || auth === undefined || persistedRequestId === undefined) {
+        return true;
+      }
+      try {
+        await repository.finalizeRequestOutcome({
+          tenantId: auth.tenantId,
+          requestId: persistedRequestId,
+          correlationId: requestId,
+          apiKeyId: auth.apiKeyId,
+          status,
+          httpStatus,
+          eventType,
+          outcome,
+          policyVersion,
+        });
+        return true;
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'outcome_persistence_failed',
+        );
+        return false;
+      }
+    };
+
+    // Original-preserving PII inspection (no raw PII values returned or logged).
+    const messageInspections = inspectChatMessages(parsedRequest.data.messages);
+    const inspectionResults = messageInspections.map((entry) => entry.result);
+
+    // Deterministic Warden gate — fail closed on exception or invalid decision schema.
+    let decisionResult: ReturnType<typeof policyDecisionSchema.safeParse>;
+    try {
+      const evaluated =
+        policyEngine.evaluateWithInspection !== undefined
+          ? policyEngine.evaluateWithInspection(parsedRequest.data, inspectionResults)
+          : policyEngine.evaluate(parsedRequest.data);
+      decisionResult = policyDecisionSchema.safeParse(evaluated);
+    } catch (err) {
+      logger.error(
+        {
+          requestId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'warden_evaluation_failed_closed',
+      );
+      await safeFinalize('failed', 503, 'warden.evaluation_error', 'error');
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'policy_engine_unavailable',
+          type: 'service_unavailable',
+          message: 'Policy evaluation failed; request was blocked fail-closed.',
+          requestId,
+        },
+      };
+      res.status(503).json(errorBody);
+      return;
+    }
+
+    if (!decisionResult.success) {
+      logger.error({ requestId }, 'warden_invalid_decision_failed_closed');
+      await safeFinalize('failed', 503, 'warden.invalid_decision', 'error');
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'invalid_policy_decision',
+          type: 'service_unavailable',
+          message: 'Policy engine returned an invalid decision; request was blocked fail-closed.',
+          requestId,
+        },
+      };
+      res.status(503).json(errorBody);
+      return;
+    }
+
+    const decision = decisionResult.data;
+    res.setHeader('x-vajra-decision-id', decision.decisionId);
+
+    const safeRecordDecision = async (
+      status: 'processing' | 'blocked' | 'pending_approval' | 'failed',
+      httpStatus?: number,
+      completed?: boolean,
+    ): Promise<boolean> => {
+      if (repository === undefined || auth === undefined || persistedRequestId === undefined) {
+        return true;
+      }
+      try {
+        await repository.recordDecision({
+          tenantId: auth.tenantId,
+          requestId: persistedRequestId,
+          correlationId: requestId,
+          apiKeyId: auth.apiKeyId,
+          decisionId: decision.decisionId,
+          baseDecision: decision.baseDecision,
+          finalDecision: decision.decision,
+          route: decision.route,
+          policyVersion: decision.policyVersion,
+          reasonCode: decision.reasonCode,
+          ruleIds: decision.ruleIds,
+          status,
+          httpStatus,
+          completed,
+        });
+        return true;
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            decisionId: decision.decisionId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'decision_persistence_failed',
+        );
+        return false;
+      }
+    };
+
+    logger.info(
+      {
+        requestId,
+        ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+        decisionId: decision.decisionId,
+        decision: decision.decision,
+        route: decision.route,
+        policyVersion: decision.policyVersion,
+        reasonCode: decision.reasonCode,
+        ruleIds: decision.ruleIds,
+      },
+      'warden_decision_recorded',
+    );
+
+    if (decision.decision === 'BLOCK') {
+      const persisted = await safeRecordDecision('blocked', 403, true);
+      if (!persisted) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Decision persistence failed; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'policy_blocked',
+          type: 'policy_violation',
+          message: 'Request blocked by deterministic policy engine.',
+          requestId,
+          decisionId: decision.decisionId,
+          ruleIds: decision.ruleIds,
+        },
+      };
+      res.status(403).json(errorBody);
+      return;
+    }
+
+    if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
+      const persisted = await safeRecordDecision('pending_approval', 202, false);
+      if (!persisted) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Decision persistence failed; approval request could not be recorded.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+      const body: PendingApprovalResponse = {
+        status: 'pending_approval',
+        requestId,
+        decisionId: decision.decisionId,
+        ruleIds: decision.ruleIds,
+        message: 'Request requires human approval before provider egress.',
+      };
+      res.status(202).json(body);
+      return;
+    }
+
+    // Strip caller-supplied internal metadata before crossing the provider boundary.
+    const { metadata: _internalMetadata, ...rawProviderPayload } = parsedRequest.data;
+    let outboundPayload = rawProviderPayload;
+
+    if (decision.decision === 'ALLOW_REDACTED') {
+      if (defaultRedactionTransformer === null) {
+        const persisted = await safeRecordDecision('failed', 503, true);
+        if (!persisted) {
+          res.status(503).json({
+            error: {
+              code: 'persistence_unavailable',
+              type: 'service_unavailable',
+              message: 'Decision persistence failed; request was blocked fail-closed.',
+              requestId,
+              decisionId: decision.decisionId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        res.status(503).json({
+          error: {
+            code: 'redaction_unavailable',
+            type: 'service_unavailable',
+            message: 'Redaction transformer is not configured; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+            ruleIds: decision.ruleIds,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      try {
+        const findingsByMessage = inspectionResults.map((entry) =>
+          entry.findings.filter(isActionablePiiFinding),
+        );
+        const transformed = await defaultRedactionTransformer({
+          messages: rawProviderPayload.messages,
+          findingsByMessage,
+          tenantId: auth?.tenantId ?? '00000000-0000-4000-8000-000000000000',
+          requestId: persistedRequestId ?? requestId,
+        });
+        outboundPayload = {
+          ...rawProviderPayload,
+          messages: transformed.messages,
+        };
+        res.setHeader('x-vajra-input-redacted', 'true');
+        logger.info(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            redactedCount: transformed.redactedCount,
+            entityTypes: transformed.entityTypes,
+            redactionMode,
+          },
+          'vault_input_redacted',
+        );
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            decisionId: decision.decisionId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'vault_redaction_failed_closed',
+        );
+        await safeRecordDecision('failed', 503, true);
+        res.status(503).json({
+          error: {
+            code: 'redaction_failed',
+            type: 'service_unavailable',
+            message: 'Redaction failed; request was blocked fail-closed.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+    }
+
+    // Persist decision BEFORE outbound provider egress; fail closed if audit write fails.
+    const decisionPersisted = await safeRecordDecision('processing');
+    if (!decisionPersisted) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'persistence_unavailable',
+          type: 'service_unavailable',
+          message: 'Decision persistence failed; request was blocked fail-closed.',
+          requestId,
+          decisionId: decision.decisionId,
+        },
+      };
+      res.status(503).json(errorBody);
+      return;
+    }
+
+    try {
+      const rawProviderResponse = await provider.complete({
+        requestId,
+        decisionId: decision.decisionId,
+        endpoint: '/v1/chat/completions',
+        payload: outboundPayload,
+      });
+
+      const validatedResponse = chatCompletionResponseSchema.safeParse(rawProviderResponse);
+      if (!validatedResponse.success) {
+        logger.error(
+          { requestId, decisionId: decision.decisionId, providerId: provider.providerId },
+          'provider_invalid_response',
+        );
+        await safeFinalize(
+          'failed',
+          503,
+          'provider.invalid_response',
+          'error',
+          decision.policyVersion,
+        );
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'invalid_provider_response',
+            type: 'service_unavailable',
+            message: 'Downstream provider returned an invalid response payload.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+
+      // Deterministic outbound response inspection (Output DLP).
+      let outputRedactedCount = 0;
+      const sanitizedChoices = [];
+      for (const choice of validatedResponse.data.choices) {
+        const outInspection = inspectText(choice.message.content);
+        const outDecision = evaluateOutputPolicy(outInspection);
+        if (outDecision.action === 'block') {
+          logger.info(
+            {
+              requestId,
+              ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+              decisionId: decision.decisionId,
+              ruleIds: outDecision.ruleIds,
+            },
+            'output_dlp_blocked',
+          );
+          await safeFinalize(
+            'failed',
+            503,
+            'output.policy_blocked',
+            'blocked',
+            decision.policyVersion,
+          );
+          res.status(503).json({
+            error: {
+              code: 'output_policy_violation',
+              type: 'policy_violation',
+              message: 'Provider output contained restricted sensitive data and was blocked.',
+              requestId,
+              decisionId: decision.decisionId,
+              ruleIds: [...outDecision.ruleIds],
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        if (outDecision.action === 'mask') {
+          const masked = redactText(choice.message.content, outDecision.findings, 'mask');
+          outputRedactedCount += masked.records.length;
+          sanitizedChoices.push({
+            ...choice,
+            message: { ...choice.message, content: masked.redactedText },
+          });
+        } else {
+          sanitizedChoices.push(choice);
+        }
+      }
+
+      if (outputRedactedCount > 0) {
+        res.setHeader('x-vajra-output-redacted', 'true');
+        logger.info(
+          {
+            requestId,
+            ...(auth !== undefined ? { tenantId: auth.tenantId } : {}),
+            decisionId: decision.decisionId,
+            outputRedactedCount,
+          },
+          'output_dlp_redacted',
+        );
+      }
+
+      const finalized = await safeFinalize(
+        'completed',
+        200,
+        'request.completed',
+        outputRedactedCount > 0 ? 'ok_output_redacted' : 'ok',
+        decision.policyVersion,
+      );
+      if (!finalized) {
+        const errorBody: ApiErrorResponse = {
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Audit finalization failed.',
+            requestId,
+            decisionId: decision.decisionId,
+          },
+        };
+        res.status(503).json(errorBody);
+        return;
+      }
+
+      res.status(200).json({ ...validatedResponse.data, choices: sanitizedChoices });
+    } catch (err) {
+      logger.error(
+        {
+          requestId,
+          decisionId: decision.decisionId,
+          providerId: provider.providerId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+        },
+        'provider_call_failed',
+      );
+      await safeFinalize('failed', 503, 'provider.call_failed', 'error', decision.policyVersion);
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'provider_unavailable',
+          type: 'service_unavailable',
+          message: 'Downstream LLM provider is unavailable.',
+          requestId,
+          decisionId: decision.decisionId,
+        },
+      };
+      res.status(503).json(errorBody);
+    }
+  });
+
+  app.get(
+    '/v1/requests/:id',
+    createScopeGuard(['requests:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request_id',
+            type: 'invalid_request_error',
+            message: 'Request ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const record = await repository.getRequestById(auth.tenantId, parsedId.data);
+      if (record === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Processing request not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      res.status(200).json(record);
+    },
+  );
+
+  app.get(
+    '/v1/decisions/:id',
+    createScopeGuard(['decisions:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedId = uuidParamSchema.safeParse(req.params['id']);
+      if (!parsedId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_decision_id',
+            type: 'invalid_request_error',
+            message: 'Decision ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const record = await repository.getDecisionById(auth.tenantId, parsedId.data);
+      if (record === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Security decision not found.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      res.status(200).json(record);
+    },
+  );
+
+  app.get(
+    '/v1/audit-events',
+    createScopeGuard(['audit:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      if (repository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'persistence_unavailable',
+            type: 'service_unavailable',
+            message: 'Persistence repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      const parsedQuery = auditEventsQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_query',
+            type: 'invalid_request_error',
+            message: 'Query parameters failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedQuery.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+
+      try {
+        const page = await repository.listAuditEvents({
+          tenantId: auth.tenantId,
+          limit: parsedQuery.data.limit,
+          cursor: parsedQuery.data.cursor,
+        });
+        res.status(200).json(page);
+      } catch (err) {
+        if (err instanceof InvalidAuditCursorError) {
+          res.status(400).json({
+            error: {
+              code: 'invalid_cursor',
+              type: 'invalid_request_error',
+              message: 'Pagination cursor is invalid.',
+              requestId,
+            },
+          } satisfies ApiErrorResponse);
+          return;
+        }
+        throw err;
+      }
+    },
+  );
+
+  app.use((_req: Request, res: Response) => {
+    const errorBody: ApiErrorResponse = {
+      error: {
+        code: 'not_found',
+        type: 'not_found',
+        message: 'Route not found.',
+        requestId: getRequestId(res),
+      },
+    };
+    res.status(404).json(errorBody);
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const requestId = getRequestId(res);
+    if (isPayloadTooLargeError(err)) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'payload_too_large',
+          type: 'invalid_request_error',
+          message: 'Request body exceeds maximum allowed size.',
+          requestId,
+        },
+      };
+      res.status(413).json(errorBody);
+      return;
+    }
+
+    if (isMalformedJsonError(err)) {
+      const errorBody: ApiErrorResponse = {
+        error: {
+          code: 'malformed_json',
+          type: 'invalid_request_error',
+          message: 'Request body is not valid JSON.',
+          requestId,
+        },
+      };
+      res.status(400).json(errorBody);
+      return;
+    }
+
+    logger.error(
+      {
+        requestId,
+        errorName: err instanceof Error ? err.name : 'UnknownError',
+      },
+      'unhandled_api_error',
+    );
+    const errorBody: ApiErrorResponse = {
+      error: {
+        code: 'internal_error',
+        type: 'internal_error',
+        message: 'An unexpected internal error occurred.',
+        requestId,
+      },
+    };
+    res.status(500).json(errorBody);
+  });
+
+  return app;
+}

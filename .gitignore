@@ -1,2 +1,38 @@
 DPDP_Shield_Engineering_Specification_v1.md
 ENGINEERING_SPEC.md
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Coverage & reports
+coverage/
+reports/
+.stryker-tmp/
+test-results/
+shieldbench-results/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+explain/

@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import type { PiiEntityType } from '@vajra/shared-types';
+import {
+  computeGstinCheckDigit,
+  computeVerhoeffCheckDigit,
+  inspectChatMessages,
+  inspectText,
+  isValidAadhaarLike,
+  isValidGstin,
+  isValidPan,
+} from '@vajra/pii-engine';
+
+// Synthetically computed test identifiers (never real personal data).
+const SYNTH_PAN = 'ABCPZ1234K';
+const SYNTH_INVALID_PAN = 'ABCZZ1234K';
+const SYNTH_AADHAAR_BODY = '23456789012';
+const SYNTH_AADHAAR_DIGITS = `${SYNTH_AADHAAR_BODY}${computeVerhoeffCheckDigit(SYNTH_AADHAAR_BODY)}`;
+const SYNTH_AADHAAR_SPACED = `${SYNTH_AADHAAR_DIGITS.slice(0, 4)} ${SYNTH_AADHAAR_DIGITS.slice(4, 8)} ${SYNTH_AADHAAR_DIGITS.slice(8, 12)}`;
+const SYNTH_AADHAAR_BAD = `${SYNTH_AADHAAR_BODY}${String((Number(SYNTH_AADHAAR_DIGITS[11]) + 1) % 10)}`;
+const SYNTH_GSTIN_PREFIX = `27${SYNTH_PAN}1Z`;
+const SYNTH_GSTIN = `${SYNTH_GSTIN_PREFIX}${computeGstinCheckDigit(SYNTH_GSTIN_PREFIX)}`;
+const SYNTH_GSTIN_BAD = `${SYNTH_GSTIN_PREFIX}${SYNTH_GSTIN[14] === '0' ? '1' : '0'}`;
+
+describe('@vajra/pii-engine structured Indian PII detectors', () => {
+  it('validates Verhoeff, PAN holder code, and GSTIN mod-36 check digits accurately', () => {
+    expect(isValidAadhaarLike(SYNTH_AADHAAR_DIGITS)).toBe(true);
+    expect(isValidAadhaarLike(SYNTH_AADHAAR_SPACED)).toBe(true);
+    expect(isValidAadhaarLike(SYNTH_AADHAAR_BAD)).toBe(false);
+    expect(isValidAadhaarLike('012345678901')).toBe(false);
+
+    expect(isValidPan(SYNTH_PAN)).toBe(true);
+    expect(isValidPan(SYNTH_INVALID_PAN)).toBe(false);
+
+    expect(isValidGstin(SYNTH_GSTIN)).toBe(true);
+    expect(isValidGstin(SYNTH_GSTIN_BAD)).toBe(false);
+    expect(isValidGstin(`90${SYNTH_PAN}1Z${computeGstinCheckDigit(`90${SYNTH_PAN}1Z`)}`)).toBe(
+      false,
+    );
+  });
+
+  it('detects all 8 structured categories with exact original offsets and zero raw PII stored', () => {
+    const text = [
+      `PAN ${SYNTH_PAN}`,
+      `AADHAAR ${SYNTH_AADHAAR_SPACED}`,
+      `PHONE +91 9876543210`,
+      `EMAIL synthetic.user@example.test`,
+      `UPI synthetic.user@okaxis`,
+      `IFSC SBIN0001234`,
+      `khata no: 12345678901234`,
+      `GSTIN ${SYNTH_GSTIN}`,
+    ].join(' | ');
+
+    const result = inspectText(text);
+    const byType = new Map(result.findings.map((f) => [f.entityType, f]));
+
+    expect(byType.get('IN_PAN')?.validationStatus).toBe('valid');
+    expect(byType.get('IN_AADHAAR')?.validationStatus).toBe('valid');
+    expect(byType.get('IN_AADHAAR')?.sensitivity).toBe('restricted');
+    expect(byType.get('IN_PHONE')?.validationStatus).toBe('valid');
+    expect(byType.get('EMAIL')?.validationStatus).toBe('valid');
+    expect(byType.get('IN_UPI')?.validationStatus).toBe('valid');
+    expect(byType.get('IN_IFSC')?.validationStatus).toBe('valid');
+    expect(byType.get('IN_BANK_ACCOUNT')?.validationStatus).toBe('unknown');
+    expect(byType.get('IN_BANK_ACCOUNT')?.sensitivity).toBe('restricted');
+    expect(byType.get('IN_GSTIN')?.validationStatus).toBe('valid');
+
+    // Exact slicing check on every finding (bank account captures digits only, not "khata no:").
+    const slice = (entity: PiiEntityType): string => {
+      const f = byType.get(entity);
+      expect(f, entity).toBeDefined();
+      return f !== undefined ? text.slice(f.start, f.end) : '';
+    };
+    expect(slice('IN_PAN')).toBe(SYNTH_PAN);
+    expect(slice('IN_AADHAAR')).toBe(SYNTH_AADHAAR_SPACED);
+    expect(slice('IN_PHONE')).toBe('+91 9876543210');
+    expect(slice('IN_BANK_ACCOUNT')).toBe('12345678901234');
+    expect(slice('IN_GSTIN')).toBe(SYNTH_GSTIN);
+
+    // Privacy invariant: findings metadata must never embed raw matched PII values.
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(SYNTH_PAN);
+    expect(serialized).not.toContain(SYNTH_AADHAAR_SPACED);
+    expect(serialized).not.toContain('9876543210');
+    expect(serialized).not.toContain('synthetic.user@example.test');
+    expect(serialized).not.toContain('synthetic.user@okaxis');
+    expect(serialized).not.toContain('12345678901234');
+    expect(serialized).not.toContain(SYNTH_GSTIN);
+  });
+
+  it('avoids valid false positives on corporate emails, 15-digit order IDs, and invoice numbers', () => {
+    const clean =
+      'Order ID 123456789012345 confirmed. Contact alice@icici.com for invoice 202612219999.';
+    const result = inspectText(clean);
+
+    // Only EMAIL is a valid match; 15-digit order ID and icici.com domain produce zero hits.
+    expect(
+      result.findings.filter((f) => f.validationStatus === 'valid').map((f) => f.entityType),
+    ).toEqual(['EMAIL']);
+    expect(result.findings.some((f) => f.entityType === 'IN_UPI')).toBe(false);
+    expect(result.findings.some((f) => f.entityType === 'IN_BANK_ACCOUNT')).toBe(false);
+
+    // A bare 12-digit invoice number starting with 2 fails Verhoeff and is marked invalid (low confidence).
+    const invoiceMatch = result.findings.find((f) => f.entityType === 'IN_AADHAAR');
+    if (invoiceMatch !== undefined) {
+      expect(clean.slice(invoiceMatch.start, invoiceMatch.end)).toBe('202612219999');
+      expect(invoiceMatch.validationStatus).toBe('invalid');
+      expect(invoiceMatch.confidence).toBeLessThan(0.5);
+    }
+  });
+
+  it('flags invalid-checksum PAN/Aadhaar/GSTIN explicitly as validationStatus=invalid', () => {
+    const text = `${SYNTH_INVALID_PAN} ${SYNTH_AADHAAR_BAD} ${SYNTH_GSTIN_BAD}`;
+    const result = inspectText(text);
+    const statuses = new Map(result.findings.map((f) => [f.entityType, f.validationStatus]));
+
+    expect(statuses.get('IN_PAN')).toBe('invalid');
+    expect(statuses.get('IN_AADHAAR')).toBe('invalid');
+    expect(statuses.get('IN_GSTIN')).toBe('invalid');
+  });
+
+  it('prefers IN_GSTIN over its embedded IN_PAN during overlap resolution', () => {
+    const result = inspectText(`Tax ID: ${SYNTH_GSTIN}`);
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.entityType).toBe('IN_GSTIN');
+  });
+
+  it('inspects chat messages without mutating inputs', () => {
+    const messages = [
+      { role: 'user' as const, content: 'Hello cleanly' },
+      { role: 'user' as const, content: `My PAN is ${SYNTH_PAN}` },
+    ];
+    const snapshot = structuredClone(messages);
+    const inspected = inspectChatMessages(messages);
+
+    expect(messages).toEqual(snapshot);
+    expect(inspected[0]?.result.findings).toEqual([]);
+    expect(inspected[1]?.result.findings[0]?.entityType).toBe('IN_PAN');
+  });
+
+  it('detects sentence-final UPI IDs while still rejecting domain extensions like .com or .co.in', () => {
+    const sentence =
+      'Pay refund to synthpay1@okaxis. Do not treat alice@ybl.com or bob@icici.co.in as UPI.';
+    const result = inspectText(sentence);
+    const upiFindings = result.findings.filter((f) => f.entityType === 'IN_UPI');
+    expect(upiFindings).toHaveLength(1);
+    const first = upiFindings[0];
+    expect(first !== undefined ? sentence.slice(first.start, first.end) : '').toBe(
+      'synthpay1@okaxis',
+    );
+    expect(
+      result.findings
+        .filter((f) => f.entityType === 'EMAIL')
+        .map((f) => sentence.slice(f.start, f.end)),
+    ).toEqual(['alice@ybl.com', 'bob@icici.co.in']);
+  });
+});
