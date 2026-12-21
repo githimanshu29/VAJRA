@@ -48,8 +48,11 @@ jobs:
       - name: Run property-based tests
         run: npm run test:property
 
-      - name: Run ShieldBench smoke evaluation (EC-0001)
+      - name: Run ShieldBench smoke evaluation (EC-0001, EC-0002)
         run: npm run eval:smoke
+
+      - name: Run ShieldBench PII benchmark (EC-0003)
+        run: npm run eval:pii
 
       - name: Audit dependencies
         run: npm audit --audit-level=high

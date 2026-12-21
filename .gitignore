@@ -10,6 +10,8 @@ dist/
 
 # Coverage & reports
 coverage/
+reports/
+.stryker-tmp/
 test-results/
 shieldbench-results/
 

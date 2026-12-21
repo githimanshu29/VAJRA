@@ -50,14 +50,43 @@ describe('@vajra/vault redactor', () => {
     expect(JSON.stringify(result.records)).not.toContain(SYNTH_PAN);
   });
 
-  it('rejects overlapping, inverted, or out-of-bounds finding spans', () => {
+  it('rejects overlapping, inverted, non-integer, or out-of-bounds finding spans with descriptive errors', () => {
     expect(() => redactText('abcdefghij', [makeFinding(0, 5), makeFinding(4, 8)], 'mask')).toThrow(
-      InvalidRedactionPlanError,
+      'pairwise non-overlapping',
     );
-    expect(() => redactText('abc', [makeFinding(2, 2)], 'mask')).toThrow(InvalidRedactionPlanError);
-    expect(() => redactText('abc', [makeFinding(0, 4)], 'mask')).toThrow(InvalidRedactionPlanError);
-    expect(() => redactText('abc', [makeFinding(-1, 2)], 'mask')).toThrow(
-      InvalidRedactionPlanError,
+    expect(() => redactText('abc', [makeFinding(2, 2)], 'mask')).toThrow('out of bounds');
+    expect(() => redactText('abc', [makeFinding(0, 4)], 'mask')).toThrow('out of bounds');
+    expect(() => redactText('abc', [makeFinding(-1, 2)], 'mask')).toThrow('out of bounds');
+    expect(() => redactText('abc', [makeFinding(0.5, 2)], 'mask')).toThrow('out of bounds');
+    expect(() => redactText('abc', [makeFinding(0, 1.5)], 'mask')).toThrow('out of bounds');
+
+    try {
+      redactText('abc', [makeFinding(-1, 1)], 'mask');
+      expect.fail('expected InvalidRedactionPlanError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(InvalidRedactionPlanError);
+      expect(err instanceof Error ? err.name : '').toBe('InvalidRedactionPlanError');
+    }
+  });
+
+  it('handles empty findings, full-span replacements, unsorted findings, and exact boundary spans', () => {
+    expect(redactText('keep verbatim', [], 'mask')).toEqual({
+      redactedText: 'keep verbatim',
+      records: [],
+      extractedTokens: [],
+    });
+
+    // Unsorted inputs including start=0 and end=textLength (no trailing/leading extra text).
+    const full = redactText('0123456789', [makeFinding(5, 10), makeFinding(0, 5)], 'mask');
+    expect(full.redactedText).toBe('[REDACTED_IN_PAN][REDACTED_IN_PAN]');
+    expect(full.records.map((r) => [r.start, r.end])).toEqual([
+      [0, 5],
+      [5, 10],
+    ]);
+
+    // Same start with shorter end sorts first and still rejects overlap cleanly.
+    expect(() => redactText('012345', [makeFinding(0, 4), makeFinding(0, 2)], 'mask')).toThrow(
+      'pairwise non-overlapping',
     );
   });
 
@@ -73,6 +102,8 @@ describe('@vajra/vault redactor', () => {
     expect(messages).toEqual(snapshot);
     expect(redacted[0]?.message.content).toBe('No PII here');
     expect(redacted[1]?.message.content).toBe('PAN [REDACTED_IN_PAN]');
-    expect(() => redactChatMessages(messages, [], 'mask')).toThrow(InvalidRedactionPlanError);
+    expect(() => redactChatMessages(messages, [], 'mask')).toThrow(
+      'messages and findingsByMessage must have identical lengths.',
+    );
   });
 });

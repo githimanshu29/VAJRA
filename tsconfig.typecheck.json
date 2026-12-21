@@ -26,6 +26,7 @@
     "packages/*/tests/**/*.ts",
     "packages/*/drizzle.config.ts",
     "vitest.config.ts",
-    "vitest.integration.config.ts"
+    "vitest.integration.config.ts",
+    "vitest.mutation.config.ts"
   ]
 }

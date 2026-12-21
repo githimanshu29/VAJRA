@@ -4,7 +4,7 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project.
 
-> **Current status:** **Phase 2 in progress** (package version `0.1.0`; Phase 1 milestone tag `v0.2.0-sentinel`). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–006`), OpenAPI `3.1.0`, dual-mode `EC-0001`, and `@vajra/pii-engine` (Slice 2A structured Indian PII detectors + offset-mapped normalization) are implemented.
+> **Current status:** **Phase 2 complete** (package version `0.1.0`; Phase 1 tag `v0.2.0-sentinel`, ready for Phase 2 tag `v0.3.0-warden` once Docker integration tests are verified). Sentinel, Argon2id auth, hardened PostgreSQL/`pgvector` `FORCE RLS` grants (migrations `000–006`), OpenAPI `3.1.0`, `@vajra/pii-engine` (`v0.1.1`), `@vajra/vault` (masking + AES-256-GCM envelope tokenization), Phase 2 deterministic Warden (`phase2PolicyEngine` + Output DLP), ShieldBench (`EC-0001`, `EC-0002`, `EC-0003` frozen 520-case PII corpus), and StrykerJS mutation testing are implemented.
 
 ## Subsystems
 
@@ -13,9 +13,9 @@
 | **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, validation, persistence, proxy        | Accept/reject API requests         |
 | **Auth** (`packages/auth`)               | Opaque Argon2id API keys, dummy-hash timing guard, opt-in cache, HMAC | Verifies caller & tenant identity  |
 | **Database** (`packages/database`)       | Drizzle schema, migrations `000–006`, `FORCE RLS`, repositories       | Enforces tenant isolation in DB    |
-| **PII Engine** (`packages/pii-engine`)   | Offset-mapped views & 8 structured Indian PII detectors/validators    | Privacy-safe findings (no raw PII) |
-| **Warden** (`packages/warden`)           | Deterministic policy evaluation & monotonic decision lattice          | Final security authority           |
-| **Vault** _(Phase 2, Slice 2B)_          | Offset-mapped redaction, tokenization, encryption                     | Applies approved transformations   |
+| **PII Engine** (`packages/pii-engine`)   | Offset-mapped views & 8 structured Indian PII detectors (`v0.1.1`)    | Privacy-safe findings (no raw PII) |
+| **Warden** (`packages/warden`)           | Phase 2 deterministic rules, Output DLP & monotonic decision lattice  | Final security authority           |
+| **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption        | Applies approved transformations   |
 | **Lexicon** _(Phase 3)_                  | Versioned hybrid policy RAG (PostgreSQL FTS + pgvector)               | Authorized evidence only           |
 | **Cortex** _(Phase 4)_                   | LangGraph.js orchestration and specialist agents                      | Recommendations; tighten only      |
 | **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                                   | Tests isolated environments only   |
@@ -28,7 +28,7 @@
 ALLOW_UNMODIFIED < ALLOW_REDACTED < REQUIRE_HUMAN_APPROVAL < BLOCK
 ```
 
-Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, persistence failures across any decision branch, and unconfigured transformers (`ALLOW_REDACTED` before Vault exists in Slice 2B) **fail closed**.
+Agents may tighten a security decision; they must **never** relax a deterministic Warden decision. Invalid policy decisions, missing authentication, persistence failures across any decision branch, `tokenize` mode without a configured `VaultService`, and outbound Verhoeff-valid Aadhaar leaks **fail closed**.
 
 ## Prerequisites
 
@@ -40,7 +40,9 @@ Agents may tighten a security decision; they must **never** relax a deterministi
 
 ```bash
 npm install
-npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (seam mode)
+npm run shield:daily          # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke (EC-0001 & EC-0002)
+npm run eval:pii              # Per-entity PII benchmark on 520-case synthetic corpus with frozen held-out split (EC-0003)
+npm run test:mutation         # StrykerJS mutation tests on critical Warden, Vault redaction, and overlap modules
 npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel E2E, and authenticated EC-0001
 npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas
 npm run db:bootstrap          # Role-separated, checksum-verified SQL bootstrap/migration runner (000-006)
@@ -73,15 +75,20 @@ npm run db:bootstrap
 - `GET /v1/decisions/:id` — tenant-scoped security decision metadata (scope: `decisions:read`)
 - `GET /v1/audit-events` — keyset-paginated tenant-scoped audit metadata (scope: `audit:read`)
 
-## Eval Card `EC-0001` Modes
+## Eval Cards & Benchmarks
 
-- `npm run eval:smoke` runs `EC-0001` in **`seam_unauthenticated`** mode (fast, Docker-free).
-- `npm run test:integration` runs `EC-0001` in **`authenticated_postgres`** mode (real `@node-rs/argon2` keys, `app_runtime` with migration `006` grants, real `FORCE RLS` persistence, zero `allowUnauthenticatedForTests`).
+- `npm run eval:smoke` runs **`EC-0001`** (`seam_unauthenticated` no-egress invariants) and **`EC-0002`** (inbound PII masking, Aadhaar block, obfuscation escalation, Output DLP).
+- `npm run test:integration` runs **`EC-0001`** in **`authenticated_postgres`** mode (real `@node-rs/argon2` keys, `app_runtime` with migration `006` grants, real `FORCE RLS` persistence, zero `allowUnauthenticatedForTests`).
+- `npm run eval:pii` runs **`EC-0003`** across 520 synthetic cases (`310` dev / `210` frozen held-out, SHA-256 locked). See [phase2-pii-baseline.md](docs/benchmark-reports/phase2-pii-baseline.md) for per-entity precision/recall/F1 and StrykerJS mutation scores (`92.17%` across 4 critical modules).
 
 ## Known Limitations
 
-- `@vajra/pii-engine` covers 8 structured deterministic Indian PII detectors + offset-mapped normalization views; free-text names/addresses, Vault redaction/tokenization (Slice 2B), full PII-driven Warden rules (Slice 2C), and ShieldBench PII held-out baselines + mutation testing (Slice 2D) are pending.
+- `@vajra/pii-engine` (`v0.1.1`) covers 8 structured deterministic Indian PII detectors + 4 offset-mapped views; free-text names/addresses (especially Hinglish) and space-separated PAN (`ABCPZ 1234 K`) are not yet covered.
+- `EC-0003` uses deterministic synthetic templates (correlated, not independent real-world user trials); do not apply the Rule of Three (`3/N`) or treat synthetic `1.0000` F1 as real-world recall.
+- `packages/pii-engine/src/validators.ts` is excluded from default `npm run test:mutation` (170 static Verhoeff table mutants + loop-bound timeouts); covered by deterministic vector and `fast-check` tests instead.
+- `apps/api/src/server.ts` defaults to `redactionMode: 'mask'`; `InMemoryTokenMappingStore` and `createLocalEnvKms` are dev/test adapters pending production KMS and encrypted persistent mapping storage.
 - No Lexicon RAG (Phase 3), Cortex agents (Phase 4), RedForge (Phase 5), Ledger hash-chaining / OpenTelemetry / Sentry (Phase 6), or deletion saga / dashboard / SDK (Phase 7).
 - Rate limiting (`IP`, `tenant`, `API key`), concurrency cap, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` verified-key cache (default `0`, instant revocation) are per-instance. Set `TRUST_PROXY` explicitly behind a reverse proxy.
 - `reapStuckRequests()` is exposed on `SentinelRepository` for recovering stale `processing` requests per tenant; automated background scheduling waits for `pg-boss` / `apps/worker`.
 - No external LLM provider adapter is configured in `apps/api/src/server.ts`; outbound calls fail closed.
+- Local Docker-backed `npm run test:integration` verification (migration `006`, `reapStuckRequests`, authenticated `EC-0001`) requires Docker Desktop running.

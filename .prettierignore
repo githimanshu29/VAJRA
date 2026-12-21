@@ -1,6 +1,8 @@
 node_modules
 dist
 coverage
+reports
+.stryker-tmp
 package-lock.json
 *.tsbuildinfo
 DPDP_Shield_Engineering_Specification_v1.md

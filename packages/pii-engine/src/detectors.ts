@@ -14,7 +14,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.1.0';
+export const PII_ENGINE_VERSION = '0.1.1';
 
 const UPI_PSP_HANDLES = [
   'upi',
@@ -141,7 +141,7 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'high',
     createPattern: () =>
       new RegExp(
-        `(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{2,64}@(?:${UPI_PSP_HANDLES}))(?![A-Za-z0-9.-])`,
+        `(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{2,64}@(?:${UPI_PSP_HANDLES}))(?![A-Za-z0-9-])(?!\\.[A-Za-z0-9])`,
         'gi',
       ),
     captureGroup: 1,

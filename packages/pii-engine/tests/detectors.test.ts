@@ -136,4 +136,21 @@ describe('@vajra/pii-engine structured Indian PII detectors', () => {
     expect(inspected[0]?.result.findings).toEqual([]);
     expect(inspected[1]?.result.findings[0]?.entityType).toBe('IN_PAN');
   });
+
+  it('detects sentence-final UPI IDs while still rejecting domain extensions like .com or .co.in', () => {
+    const sentence =
+      'Pay refund to synthpay1@okaxis. Do not treat alice@ybl.com or bob@icici.co.in as UPI.';
+    const result = inspectText(sentence);
+    const upiFindings = result.findings.filter((f) => f.entityType === 'IN_UPI');
+    expect(upiFindings).toHaveLength(1);
+    const first = upiFindings[0];
+    expect(first !== undefined ? sentence.slice(first.start, first.end) : '').toBe(
+      'synthpay1@okaxis',
+    );
+    expect(
+      result.findings
+        .filter((f) => f.entityType === 'EMAIL')
+        .map((f) => sentence.slice(f.start, f.end)),
+    ).toEqual(['alice@ybl.com', 'bob@icici.co.in']);
+  });
 });

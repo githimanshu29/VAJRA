@@ -26,6 +26,22 @@ describe('@vajra/warden lattice and Phase 0 policy stub', () => {
       'REQUIRE_HUMAN_APPROVAL',
     );
     expect(maxRestriction('ALLOW_UNMODIFIED', ['ALLOW_REDACTED'])).toBe('ALLOW_REDACTED');
+    expect(maxRestriction('ALLOW_REDACTED')).toBe('ALLOW_REDACTED');
+  });
+
+  it('tightens monotonically when all agent recommendations are schema-valid', () => {
+    const result = applyMonotonicRecommendations('ALLOW_UNMODIFIED', [
+      'ALLOW_REDACTED',
+      'REQUIRE_HUMAN_APPROVAL',
+    ]);
+    expect(result.decision).toBe('REQUIRE_HUMAN_APPROVAL');
+    expect(result.failedClosed).toBe(false);
+    expect(result.rejectedInvalidCount).toBe(0);
+
+    const noRelax = applyMonotonicRecommendations('BLOCK', ['ALLOW_UNMODIFIED']);
+    expect(noRelax.decision).toBe('BLOCK');
+    expect(noRelax.failedClosed).toBe(false);
+    expect(noRelax.rejectedInvalidCount).toBe(0);
   });
 
   it('fails closed to BLOCK when any recommendation fails schema validation', () => {
