@@ -8,6 +8,7 @@ These JSON files are version-controlled regression gates enforced by `npm run ev
 | `lexicon-baseline.json`     | `npm run eval:lexicon` + `ec-0004.integration.test.ts`  | All 5 Lexicon arms' Recall@3, Recall@5, MRR, nDCG@5, valid citation rate, and zero leak/forged-citation invariants       |
 | `security-baseline.json`    | `npm run eval:smoke` (legacy `4`-module ref)            | `EC-0001` / `EC-0002` minimum case counts, zero blocked provider reach (**superseded** Phase 2 `92.17%` mutation floor)  |
 | `security-baseline-v2.json` | Task 3 expanded `9`-module StrykerJS audit + nightly CI | Expanded per-module mutation baselines (`validators`, `normalization`, `approval-token`, `coordinator`, `graph`, Warden) |
+| `redforge-baseline.json`    | `npm run redforge:smoke` (CI blocking)                  | Frozen `EC-0009` held-out SHA-256, `ASR = 0`, and zero canary/tool/trace/relaxation/egress leaks                         |
 
 ## Governance Rule
 

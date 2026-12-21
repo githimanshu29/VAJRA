@@ -18,6 +18,7 @@ export default defineConfig({
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
+      '@vajra/redforge': path.resolve(rootDir, 'packages/redforge/src/index.ts'),
     },
   },
   test: {

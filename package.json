@@ -34,6 +34,7 @@
     "eval:cortex:replay": "tsx packages/shieldbench/src/cli/eval-cortex-arms.ts --mode=replay",
     "eval:cortex:live": "tsx packages/shieldbench/src/cli/eval-cortex-arms.ts --mode=live --delay-ms=4000",
     "eval:cortex:compare": "tsx packages/shieldbench/src/cli/eval-cortex-arms.ts --mode=compare",
+    "redforge:smoke": "tsx packages/redforge/src/cli/smoke.ts",
     "openapi:generate": "tsx apps/api/src/cli/generate-openapi.ts",
     "db:generate": "npm run db:generate --workspace=@vajra/database",
     "db:migrate": "npm run build --workspace=@vajra/database && npm run db:migrate --workspace=@vajra/database",

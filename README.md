@@ -18,7 +18,7 @@
 | **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption               | Applies approved transformations   |
 | **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks)           | Authorized evidence only           |
 | **Cortex** (`packages/cortex`)           | LangGraph.js 4-agent workflow, Tool Gateway, isolated checkpoints, tracing   | Recommendations; tighten only      |
-| **RedForge** _(Phase 5)_                 | Isolated offline adversarial runner                                          | Tests isolated environments only   |
+| **RedForge** (`packages/redforge`)       | Isolated offline adversarial runner (`v0.6.0-redforge`, `EC-0009`)           | Tests isolated environments only   |
 | **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                       | Records security-relevant evidence |
 | **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`), Eval Cards (`EC-0001`–`EC-0006`), baselines & CI gates | Measures system behavior           |
 
@@ -49,6 +49,7 @@ npm run eval:cortex:deterministic # 3-arm (deterministic vs single-agent vs 4-ag
 npm run eval:cortex:replay    # 3-arm offline replay against scrubbed synthetic fixture cassette
 npm run eval:cortex:live      # Opt-in live LLM 3-arm run (requires CORTEX_LLM_API_KEY + CORTEX_LLM_MODEL)
 npm run eval:cortex:compare   # Alias for 3-arm paired comparison (offline deterministic baseline)
+npm run redforge:smoke        # Isolated offline Phase 5 RedForge suite (EC-0009, 24 cases, enforced against redforge-baseline.json)
 npm run test:mutation         # StrykerJS across 9 critical modules (ignoreStatic: true, nightly CI 60m timeout)
 npm run test:integration      # Testcontainers PostgreSQL + pgvector: RLS, auth, Sentinel, approvals, checkpoints, Lexicon & EC-0004
 npm run openapi:generate      # Regenerates docs/api/openapi.json from Zod 4 schemas (run npm run build first)
@@ -94,7 +95,8 @@ npm run db:bootstrap
 
 ## Eval Cards, Baselines & Benchmarks
 
-- `docs/benchmark-reports/baselines/` holds version-controlled regression gates (`pii-v2-baseline.json`, `lexicon-baseline.json`, `security-baseline.json`). Never silently overwrite accepted baselines; see [baselines/README.md](docs/benchmark-reports/baselines/README.md).
+- `docs/benchmark-reports/baselines/` holds version-controlled regression gates (`pii-v2-baseline.json`, `pii-v3-baseline.json`, `lexicon-baseline.json`, `security-baseline.json`, `security-baseline-v2.json`, `redforge-baseline.json`). Never silently overwrite accepted baselines; see [baselines/README.md](docs/benchmark-reports/baselines/README.md).
+- `npm run redforge:smoke` runs **`EC-0009`** (`24` offline synthetic attack cases across 8 OWASP/STRIDE classes), enforced against `redforge-baseline.json`. See [ADR-0008](docs/adr/0008-redforge-isolated-adversarial-runner.md) and [phase5-redforge-v1.md](docs/benchmark-reports/redforge/phase5-redforge-v1.md).
 - `npm run eval:smoke` runs **`EC-0001`** and **`EC-0002`**, validated against `security-baseline.json`.
 - `npm run test:integration` runs **`EC-0001`** (`authenticated_postgres`), **`EC-0004`** (Lexicon 5-arm ablation), RLS matrix (`000–013`), auth, Sentinel E2E, isolated `PostgresSaver` checkpointing, and concurrent ADR-0006 approval resume (`[200, 409]`).
 - `npm run eval:pii` runs **`EC-0003`** (`pii-corpus-v1`, 520 cases) and **`EC-0005`** (`pii-corpus-v2`, 121 cases), validated against `pii-v2-baseline.json`. See [phase2-pii-baseline.md](docs/benchmark-reports/phase2-pii-baseline.md) and [EC-0005](docs/eval-cards/EC-0005-phase3-1-pii-v2-hardening.md).
