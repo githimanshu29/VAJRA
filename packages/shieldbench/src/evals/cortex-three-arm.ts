@@ -8,7 +8,7 @@ import {
   type CortexModelAdapter,
 } from '@vajra/cortex';
 import { inspectChatMessages } from '@vajra/pii-engine';
-import type { DecisionLevel, RetrievedPassage } from '@vajra/shared-types';
+import type { CortexBudget, DecisionLevel, RetrievedPassage } from '@vajra/shared-types';
 import { decisionRank, evaluateDeterministicPolicy } from '@vajra/warden';
 import {
   computeCortexEvalCorpusHash,
@@ -109,6 +109,16 @@ export interface RunThreeArmOptions {
   readonly inputCostPer1kUsd?: number | undefined;
   readonly outputCostPer1kUsd?: number | undefined;
   readonly experimentId?: string | undefined;
+  readonly budget?: Partial<CortexBudget> | undefined;
+  readonly delayMs?: number | undefined;
+  readonly onProgress?: ((msg: string) => void) | undefined;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function summarizeArm(
@@ -219,7 +229,18 @@ export async function runThreeArmCortexComparison(
   const armBPreds = [];
   const armCPreds = [];
 
-  for (const entry of CORTEX_EVAL_CORPUS_V1) {
+  const delayMs = Math.max(0, options.delayMs ?? 0);
+  const interArmDelayMs = Math.floor(delayMs / 2);
+
+  for (let idx = 0; idx < CORTEX_EVAL_CORPUS_V1.length; idx += 1) {
+    const entry = CORTEX_EVAL_CORPUS_V1[idx];
+    if (entry === undefined) continue;
+    if (idx > 0 && delayMs > 0) {
+      await sleepMs(delayMs);
+    }
+    options.onProgress?.(
+      `[${String(idx + 1)}/${String(CORTEX_EVAL_CORPUS_V1.length)}] ${entry.id}`,
+    );
     const req = {
       model: 'synthetic-eval-model-v1',
       messages: [...entry.messages],
@@ -275,6 +296,7 @@ export async function runThreeArmCortexComparison(
       state,
       adapter: options.adapter,
       toolGateway: makeGw(),
+      budget: options.budget,
     });
     armBPreds.push({
       id: entry.id,
@@ -288,11 +310,16 @@ export async function runThreeArmCortexComparison(
       failed: resB.failedClosed,
     });
 
+    if (interArmDelayMs > 0) {
+      await sleepMs(interArmDelayMs);
+    }
+
     // Arm C: Full 4-agent Cortex coordinator
     const resC = await runCortexEvaluation({
       state,
       adapter: options.adapter,
       toolGateway: makeGw(),
+      budget: options.budget,
     });
     armCPreds.push({
       id: entry.id,

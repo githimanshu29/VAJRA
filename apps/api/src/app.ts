@@ -41,6 +41,7 @@ import {
   chatCompletionResponseSchema,
   formatSafeZodIssues,
   idempotencyKeySchema,
+  LLM_PROVIDER_IDS,
   policyDecisionSchema,
   uuidParamSchema,
   type ApiErrorResponse,
@@ -55,6 +56,7 @@ import {
   type LlmProvider,
   type PendingApprovalResponse,
   type PiiFinding,
+  type ProvidersListResponse,
 } from '@vajra/shared-types';
 import {
   redactChatMessages,
@@ -405,6 +407,23 @@ export function createApp(options: CreateAppOptions): Express {
     : (_req: Request, _res: Response, next: NextFunction) => {
         next();
       };
+
+  app.get('/v1/providers', chatScopeMiddleware, (_req: Request, res: Response) => {
+    const payload: ProvidersListResponse =
+      provider.listProviders !== undefined
+        ? provider.listProviders()
+        : {
+            defaultProvider: 'auto',
+            providers: LLM_PROVIDER_IDS.map((id) => ({
+              id,
+              configured: false,
+              model: null,
+              status: 'unconfigured',
+              cooldownUntil: null,
+            })),
+          };
+    res.status(200).json(payload);
+  });
 
   app.post('/v1/chat/completions', chatScopeMiddleware, async (req: Request, res: Response) => {
     const requestId = getRequestId(res);
@@ -1269,6 +1288,12 @@ export function createApp(options: CreateAppOptions): Express {
         decisionId: decision.decisionId,
         endpoint: '/v1/chat/completions',
         payload: outboundPayload,
+        preferredProvider: parsedRequest.data.metadata?.preferredProvider,
+        allowFallback: parsedRequest.data.metadata?.allowProviderFallback,
+        onProviderSelected: (meta) => {
+          res.setHeader('x-vajra-provider', meta.providerId);
+          res.setHeader('x-vajra-provider-fallback', String(meta.fallbackUsed));
+        },
       });
 
       const validatedResponse = chatCompletionResponseSchema.safeParse(rawProviderResponse);

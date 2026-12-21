@@ -32,6 +32,7 @@ describe('OpenAPI 3.1 contract (@vajra/api)', () => {
       '/v1/audit-events',
       '/v1/chat/completions',
       '/v1/decisions/{id}',
+      '/v1/providers',
       '/v1/requests/{id}',
     ]);
 

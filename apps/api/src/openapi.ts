@@ -13,6 +13,7 @@ import {
   paginatedAuditEventsResponseSchema,
   pendingApprovalResponseSchema,
   processingRequestRecordSchema,
+  providersListResponseSchema,
   securityDecisionRecordSchema,
 } from '@vajra/shared-types';
 import { SERVICE_VERSION } from './app.js';
@@ -72,6 +73,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         HealthReadyResponse: toOpenApiSchema(healthReadyResponseSchema),
         ChatCompletionRequest: toOpenApiSchema(chatCompletionRequestSchema),
         ChatCompletionResponse: toOpenApiSchema(chatCompletionResponseSchema),
+        ProvidersListResponse: toOpenApiSchema(providersListResponseSchema),
         IdempotentReplayResponse: toOpenApiSchema(idempotentReplayResponseSchema),
         PendingApprovalResponse: toOpenApiSchema(pendingApprovalResponseSchema),
         ApprovalPreviewResponse: toOpenApiSchema(approvalPreviewResponseSchema),
@@ -122,6 +124,25 @@ export function buildOpenApiDocument(): Record<string, unknown> {
                 },
               },
             },
+          },
+        },
+      },
+      '/v1/providers': {
+        get: {
+          tags: ['Gateway'],
+          summary: 'List configured downstream LLM providers and failover cooldown status',
+          security: v1Security,
+          responses: {
+            '200': {
+              description: 'Safe non-secret provider availability for UI selection',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProvidersListResponse' },
+                },
+              },
+            },
+            '401': errorResponse('Missing or invalid API key'),
+            '403': errorResponse('Insufficient API key scope'),
           },
         },
       },

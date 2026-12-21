@@ -74,6 +74,16 @@ export const envSchema = z.object({
   CORTEX_LLM_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).optional(),
   CORTEX_LLM_INPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
   CORTEX_LLM_OUTPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
+  // Multi-provider Groq + Gemini configuration (free-tier friendly failover + UI selection).
+  GROQ_API_KEY: z.string().min(1).optional(),
+  GROQ_BASE_URL: z.url().default('https://api.groq.com/openai/v1'),
+  GROQ_MODEL: z.string().min(1).default('qwen/qwen3.8-27b'),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta/openai/'),
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  LLM_DEFAULT_PROVIDER: z.enum(['auto', 'groq', 'gemini']).default('auto'),
+  LLM_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(15_000),
+  LLM_FAILOVER_COOLDOWN_MS: z.coerce.number().int().min(0).max(600_000).default(60_000),
   LANGSMITH_API_KEY: z.string().min(1).optional(),
   LANGSMITH_PROJECT: z.string().min(1).optional(),
 });

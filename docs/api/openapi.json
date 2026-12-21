@@ -166,6 +166,13 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
+              },
+              "preferredProvider": {
+                "type": "string",
+                "enum": ["auto", "groq", "gemini"]
+              },
+              "allowProviderFallback": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -252,6 +259,61 @@
           }
         },
         "required": ["id", "object", "created", "model", "choices", "usage"],
+        "additionalProperties": false
+      },
+      "ProvidersListResponse": {
+        "type": "object",
+        "properties": {
+          "defaultProvider": {
+            "type": "string",
+            "enum": ["auto", "groq", "gemini"]
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": ["groq", "gemini"]
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["available", "cooldown", "unconfigured"]
+                },
+                "cooldownUntil": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "configured", "model", "status", "cooldownUntil"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["defaultProvider", "providers"],
         "additionalProperties": false
       },
       "IdempotentReplayResponse": {
@@ -1054,6 +1116,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthReadyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers": {
+      "get": {
+        "tags": ["Gateway"],
+        "summary": "List configured downstream LLM providers and failover cooldown status",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Safe non-secret provider availability for UI selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient API key scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
