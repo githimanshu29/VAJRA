@@ -322,6 +322,7 @@ export interface ProviderCompletionInput {
   readonly authorizedProviders?: readonly string[] | undefined;
   readonly allowedFallbackProviders?: readonly string[] | undefined;
   readonly providerPolicyVersion?: string | undefined;
+  readonly traceparent?: string | undefined;
   readonly onProviderSelected?: ((meta: ProviderSelectionMeta) => void) | undefined;
 }
 

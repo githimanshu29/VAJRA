@@ -9,7 +9,13 @@ import type {
   VerifiedKeyCache,
 } from '@vajra/auth';
 import { generateApprovalNonce, hashApprovalNonce } from '@vajra/auth';
-import { assertTestBypassAllowed } from '@vajra/config';
+import {
+  assertTestBypassAllowed,
+  createTelemetryRecorder,
+  resolveTraceContext,
+  type ErrorReporter,
+  type TelemetryRecorder,
+} from '@vajra/config';
 import {
   createAuthorizedCortexAdapter,
   createCortexToolGateway,
@@ -29,10 +35,17 @@ import {
   type SentinelRepository,
 } from '@vajra/database';
 import {
+  verifyLedgerIntegrity,
+  type ExternalAnchorSink,
+  type LedgerRepository,
+  type LedgerRootVerifier,
+} from '@vajra/ledger';
+import {
   DEFAULT_MAX_INSPECTION_CHARS,
   InspectionSizeLimitError,
   inspectChatMessages,
   inspectText,
+  PII_ENGINE_VERSION,
   type PiiInspectionPool,
 } from '@vajra/pii-engine';
 import {
@@ -44,6 +57,7 @@ import {
   chatCompletionResponseSchema,
   formatSafeZodIssues,
   idempotencyKeySchema,
+  ledgerEventsQuerySchema,
   LLM_PROVIDER_IDS,
   policyDecisionSchema,
   ProviderAuthorizationError,
@@ -128,6 +142,12 @@ export interface SentinelCortexOptions {
   readonly toolHandlers?: CortexToolHandlers | undefined;
 }
 
+export interface SentinelLedgerOptions {
+  readonly repository: LedgerRepository;
+  readonly rootVerifier?: LedgerRootVerifier | undefined;
+  readonly anchorSink?: ExternalAnchorSink | undefined;
+}
+
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
@@ -146,6 +166,9 @@ export interface CreateAppOptions {
   readonly repository?: SentinelRepository | undefined;
   readonly approvals?: SentinelApprovalOptions | undefined;
   readonly cortex?: SentinelCortexOptions | undefined;
+  readonly ledger?: SentinelLedgerOptions | undefined;
+  readonly telemetry?: TelemetryRecorder | undefined;
+  readonly errorReporter?: ErrorReporter | undefined;
   readonly rateLimitWindowMs?: number | undefined;
   readonly rateLimitMaxRequests?: number | undefined;
   readonly rateLimitTenantMaxRequests?: number | undefined;
@@ -253,6 +276,9 @@ export function createApp(options: CreateAppOptions): Express {
   const repository = options.repository;
   const approvals = options.approvals;
   const cortex = options.cortex;
+  const ledger = options.ledger;
+  const telemetry = options.telemetry ?? createTelemetryRecorder({ serviceName: SERVICE_NAME });
+  const errorReporter = options.errorReporter;
   const principalRefSecret =
     options.principalRefSecret !== undefined ? Buffer.from(options.principalRefSecret) : undefined;
   const maxInspectionChars = options.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
@@ -317,25 +343,71 @@ export function createApp(options: CreateAppOptions): Express {
   app.set('trust proxy', options.trustProxy ?? false);
   app.use(helmet());
 
-  // Always assign a server-owned UUID request ID and log only the matched route template
-  // (never raw URL paths or caller-supplied request IDs that could carry PII).
+  // Always assign a server-owned UUID request ID, propagate W3C traceparent, and log only
+  // the matched route template (never raw URL paths or caller-supplied request IDs).
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestId = crypto.randomUUID();
+    const traceCtx = resolveTraceContext(req.header('traceparent'));
     res.locals['requestId'] = requestId;
+    res.locals['traceId'] = traceCtx.traceId;
+    res.locals['spanId'] = traceCtx.spanId;
+    res.locals['traceparent'] = traceCtx.traceparent;
     res.setHeader('x-request-id', requestId);
+    res.setHeader('x-trace-id', traceCtx.traceId);
+    res.setHeader('traceparent', traceCtx.traceparent);
 
     const startedAt = process.hrtime.bigint();
     res.on('finish', () => {
       const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
       const auth = getAuthContext(res);
+      const route = getMatchedRouteTemplate(req);
+      const roundedDurationMs = Math.round(durationMs * 100) / 100;
+      telemetry.recordSpan({
+        name: `${req.method} ${route}`,
+        traceId: traceCtx.traceId,
+        spanId: traceCtx.spanId,
+        durationMs: roundedDurationMs,
+        status: res.statusCode >= 500 ? 'error' : 'ok',
+        attributes: {
+          'http.method': req.method,
+          'http.route': route,
+          'http.status_code': res.statusCode,
+          'vajra.request_id': requestId,
+          ...(auth !== undefined ? { 'vajra.tenant_id': auth.tenantId } : {}),
+          ...(typeof res.locals['vajraRoute'] === 'string'
+            ? { 'vajra.route': res.locals['vajraRoute'] }
+            : {}),
+          ...(typeof res.locals['vajraDecision'] === 'string'
+            ? { 'vajra.decision': res.locals['vajraDecision'] }
+            : {}),
+          ...(typeof res.locals['vajraProvider'] === 'string'
+            ? { 'vajra.provider': res.locals['vajraProvider'] }
+            : {}),
+          'vajra.detector_version': PII_ENGINE_VERSION,
+        },
+      });
+      telemetry.recordRequestMetric({
+        httpStatus: res.statusCode,
+        route: typeof res.locals['vajraRoute'] === 'string' ? res.locals['vajraRoute'] : undefined,
+        decision:
+          typeof res.locals['vajraDecision'] === 'string' ? res.locals['vajraDecision'] : undefined,
+        redacted: res.locals['vajraRedacted'] === true,
+        providerFailed: res.locals['vajraProviderFailed'] === true,
+        tokensUsed:
+          typeof res.locals['vajraTokensUsed'] === 'number'
+            ? res.locals['vajraTokensUsed']
+            : undefined,
+        durationMs: roundedDurationMs,
+      });
       logger.info(
         {
           requestId,
+          traceId: traceCtx.traceId,
           ...(auth !== undefined ? { tenantId: auth.tenantId, apiKeyId: auth.apiKeyId } : {}),
           method: req.method,
-          route: getMatchedRouteTemplate(req),
+          route,
           statusCode: res.statusCode,
-          durationMs: Math.round(durationMs * 100) / 100,
+          durationMs: roundedDurationMs,
         },
         'http_request_completed',
       );
@@ -977,6 +1049,8 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     let decision = decisionResult.data;
+    res.locals['vajraRoute'] = decision.route;
+    res.locals['vajraDecision'] = decision.decision;
     res.setHeader('x-vajra-decision-id', decision.decisionId);
 
     // Optional Phase 4 Cortex enrichment strictly for `agentic_analysis` requests.
@@ -1146,9 +1220,53 @@ export function createApp(options: CreateAppOptions): Express {
       'warden_decision_recorded',
     );
 
+    const safeAppendLedger = async (
+      eventType: string,
+      outcome: string,
+      policyVersion: string,
+      metadata?: Readonly<Record<string, unknown>>,
+    ): Promise<boolean> => {
+      if (ledger === undefined || auth === undefined) {
+        return true;
+      }
+      try {
+        await ledger.repository.appendEvent({
+          tenantId: auth.tenantId,
+          requestId: persistedRequestId ?? null,
+          correlationId: requestId,
+          traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+          eventType,
+          outcome,
+          actorType: 'api_key',
+          actorId: auth.apiKeyId,
+          policyVersion,
+          detectorVersion: PII_ENGINE_VERSION,
+          routerVersion: decision.route,
+          agentVersion: cortex !== undefined ? cortex.adapter.adapterVersion : null,
+          metadata,
+        });
+        return true;
+      } catch (err) {
+        logger.error(
+          {
+            requestId,
+            tenantId: auth.tenantId,
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+          },
+          'ledger_append_failed_closed',
+        );
+        return false;
+      }
+    };
+
     if (decision.decision === 'BLOCK') {
       const persisted = await safeRecordDecision('blocked', 403, true);
-      if (!persisted) {
+      const ledgerOk = await safeAppendLedger('warden.blocked', 'BLOCK', decision.policyVersion, {
+        decisionId: decision.decisionId,
+        reasonCode: decision.reasonCode,
+        ruleIds: decision.ruleIds,
+      });
+      if (!persisted || !ledgerOk) {
         const errorBody: ApiErrorResponse = {
           error: {
             code: 'persistence_unavailable',
@@ -1250,7 +1368,17 @@ export function createApp(options: CreateAppOptions): Express {
       );
     } else if (decision.decision === 'REQUIRE_HUMAN_APPROVAL') {
       const persisted = await safeRecordDecision('pending_approval', 202, false);
-      if (!persisted) {
+      const ledgerOk = await safeAppendLedger(
+        'warden.pending_approval',
+        'REQUIRE_HUMAN_APPROVAL',
+        decision.policyVersion,
+        {
+          decisionId: decision.decisionId,
+          reasonCode: decision.reasonCode,
+          ruleIds: decision.ruleIds,
+        },
+      );
+      if (!persisted || !ledgerOk) {
         const errorBody: ApiErrorResponse = {
           error: {
             code: 'persistence_unavailable',
@@ -1450,6 +1578,7 @@ export function createApp(options: CreateAppOptions): Express {
     }
 
     if (shouldRedactInput) {
+      res.locals['vajraRedacted'] = true;
       res.setHeader('x-vajra-input-redacted', 'true');
     }
 
@@ -1491,7 +1620,10 @@ export function createApp(options: CreateAppOptions): Express {
         authorizedProviders: providerAuthz.authorizedOrder,
         allowedFallbackProviders: providerAuthz.allowedFallbackProviders,
         providerPolicyVersion: providerAuthz.providerPolicyVersion,
+        traceparent:
+          typeof res.locals['traceparent'] === 'string' ? res.locals['traceparent'] : undefined,
         onProviderSelected: (meta) => {
+          res.locals['vajraProvider'] = meta.providerId;
           providerAuditMeta = {
             requestedProvider: providerAuthz.requestedProvider,
             selectedProvider: providerAuthz.selectedProvider,
@@ -1631,6 +1763,7 @@ export function createApp(options: CreateAppOptions): Express {
         );
       }
 
+      res.locals['vajraTokensUsed'] = validatedResponse.data.usage.total_tokens;
       const finalized = await safeFinalize(
         'completed',
         200,
@@ -1639,7 +1772,18 @@ export function createApp(options: CreateAppOptions): Express {
         decision.policyVersion,
         { providerExecution: providerAuditMeta },
       );
-      if (!finalized) {
+      const ledgerOk = await safeAppendLedger(
+        'request.completed',
+        outputRedactedCount > 0 ? 'ok_output_redacted' : 'ok',
+        decision.policyVersion,
+        {
+          decisionId: decision.decisionId,
+          httpStatus: 200,
+          outputRedactedCount,
+          providerExecution: providerAuditMeta,
+        },
+      );
+      if (!finalized || !ledgerOk) {
         const errorBody: ApiErrorResponse = {
           error: {
             code: 'persistence_unavailable',
@@ -1694,7 +1838,13 @@ export function createApp(options: CreateAppOptions): Express {
         },
         'provider_call_failed',
       );
+      res.locals['vajraProviderFailed'] = true;
       await safeFinalize('failed', 503, 'provider.call_failed', 'error', decision.policyVersion, {
+        providerExecution: providerAuditMeta,
+      });
+      await safeAppendLedger('provider.call_failed', 'error', decision.policyVersion, {
+        decisionId: decision.decisionId,
+        httpStatus: 503,
         providerExecution: providerAuditMeta,
       });
       const errorBody: ApiErrorResponse = {
@@ -2147,6 +2297,104 @@ export function createApp(options: CreateAppOptions): Express {
     },
   );
 
+  app.get(
+    '/v1/ledger/events',
+    createScopeGuard(['audit:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (ledger === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'ledger_unavailable',
+            type: 'service_unavailable',
+            message: 'Ledger repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedQuery = ledgerEventsQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_query',
+            type: 'invalid_request_error',
+            message: 'Ledger query parameters failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedQuery.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const page = await ledger.repository.listEvents({
+        tenantId: auth.tenantId,
+        limit: parsedQuery.data.limit,
+        afterSeq: parsedQuery.data.afterSeq,
+      });
+      res.status(200).json(page);
+    },
+  );
+
+  app.get(
+    '/v1/ledger/verify',
+    createScopeGuard(['audit:read'], getRequestId),
+    async (_req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (ledger === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'ledger_unavailable',
+            type: 'service_unavailable',
+            message: 'Ledger repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const [events, anchors] = await Promise.all([
+        ledger.repository.listAllEvents(auth.tenantId),
+        ledger.repository.listAnchors(auth.tenantId),
+      ]);
+      const result = await verifyLedgerIntegrity({
+        events,
+        anchors,
+        rootVerifier: ledger.rootVerifier,
+        anchorSink: ledger.anchorSink,
+      });
+      res.setHeader('x-vajra-ledger-intact', String(result.intact));
+      res.status(200).json(result);
+    },
+  );
+
+  app.get('/v1/metrics', createScopeGuard(['audit:read'], getRequestId), (_req, res) => {
+    res.setHeader('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.status(200).send(telemetry.formatPrometheusMetrics());
+  });
+
   app.use((_req: Request, res: Response) => {
     const errorBody: ApiErrorResponse = {
       error: {
@@ -2187,6 +2435,10 @@ export function createApp(options: CreateAppOptions): Express {
       return;
     }
 
+    errorReporter?.captureException(err, {
+      requestId,
+      traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+    });
     logger.error(
       {
         requestId,

@@ -126,6 +126,11 @@ export const envSchema = z.object({
   LLM_FAILOVER_COOLDOWN_MS: z.coerce.number().int().min(0).max(600_000).default(60_000),
   LANGSMITH_API_KEY: z.string().min(1).optional(),
   LANGSMITH_PROJECT: z.string().min(1).optional(),
+  // Phase 6 Observability & external Ledger verification public keys (private keys stay outside DB/API).
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+  OTEL_SERVICE_NAME: z.string().min(1).default('vajra-sentinel'),
+  SENTRY_DSN: z.url().optional(),
+  LEDGER_PUBLIC_KEYS_JSON: z.string().min(2).optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

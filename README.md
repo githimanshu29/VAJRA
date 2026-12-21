@@ -4,7 +4,7 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project. **It is not yet production-ready** (see [Project Status & Limitations](#project-status--known-limitations)).
 
-> **Current status:** **Phase 5 (`@vajra/redforge` v1) + Pre-Phase 5 Security Hardening complete locally** (package version `0.1.0`; Phase 1 Sentinel, Phase 2 PII/Vault/Warden, Phase 3 Lexicon, Phase 4 Cortex, Phase 4.1 hardening, Groq/Gemini failover, Phase 5 RedForge `EC-0009`, plus **tenant/application provider allowlist governance (`014_provider_policies.sql`)**, **fail-closed `VAJRA_ENV` + `NODE_ENV` test-mode guard**, **known-gaps registry (`docs/security/known-gaps.json`)**, **authoritative Cortex path ADR-0009**, and **SHA-256 baseline manifest (`docs/baselines/pre-redforge-manifest.json`)**).
+> **Current status:** **Phase 6 (`@vajra/ledger` + Observability, `v0.7.0-observability`) complete locally** (package version `0.1.0`; Phase 1 Sentinel, Phase 2 PII/Vault/Warden, Phase 3 Lexicon, Phase 4 Cortex, Phase 4.1 hardening, Groq/Gemini failover, Phase 5 RedForge `EC-0009`, Pre-Phase 5 provider governance `014` + `VAJRA_ENV` guard + known-gaps registry + `ADR-0009`, and **Phase 6 tamper-evident hash-chained Ledger (`015`), external Ed25519 Merkle root signing/anchoring, W3C `traceparent` / `@opentelemetry/api` tracing, Prometheus metrics, scrubbed Sentry seam, hardened Pino redaction, Grafana dashboard, and runbooks**).
 
 ## Project Status Matrix
 
@@ -19,7 +19,7 @@
 | `@vajra/cortex` checkpointed LangGraph path (`createCortexGraph` / `invokeAuthorizedCortexGraph`) | **Experimentally verified** | Tested in `graph.test.ts` and `checkpoint.integration.test.ts` (`PostgresSaver`), **not** called by Sentinel HTTP routes                                    |
 | `@vajra/redforge` (`EC-0009`, 24 offline synthetic cases)                                         | **Experimentally verified** | Isolated loopback/`in-memory` only; deterministic Cortex offline run (`ASR = 0`, disclosed limitations)                                                     |
 | Known detection gaps (`docs/security/known-gaps.json`)                                            | **Known limitation**        | Number words, base64-encoded PAN-like data, and non-Devanagari mixed Indic digits tracked as open `gap` items                                               |
-| Ledger SHA-256 hash chain & distributed OTel/Sentry (Phase 6)                                     | **Planned**                 | Not implemented yet                                                                                                                                         |
+| Ledger SHA-256 hash chain, external Ed25519 Merkle anchors & OTel/Sentry/Pino scrub (Phase 6)     | **Implemented**             | `@vajra/ledger`, `015_phase6_ledger_and_anchors.sql`, `EC-0010`, dashboard & runbooks (dev WORM sink; prod S3 Object Lock / DSN pending)                    |
 | Async deletion saga, dashboard UI, SDK, production KMS (Phase 7)                                  | **Planned**                 | Not implemented yet                                                                                                                                         |
 
 ## Authoritative Cortex Execution Path
@@ -54,8 +54,8 @@ A paced live evaluation ([report](docs/benchmark-reports/cortex/task4-live-paced
 | **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks + provider policy seam)     | Authorized evidence only           |
 | **Cortex** (`packages/cortex`)           | `runCortexEvaluation` live path + tested `PostgresSaver` graph, Tool Gateway, scrubbing       | Recommendations; tighten only      |
 | **RedForge** (`packages/redforge`)       | Isolated offline adversarial runner (`EC-0009`, `24` cases, dev-only promotion)               | Tests isolated environments only   |
-| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                                        | Records security-relevant evidence |
-| **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`/`v3`), known gaps, Eval Cards (`EC-0001`–`EC-0009`), baselines & CI gates | Measures system behavior           |
+| **Ledger** (`packages/ledger`)           | Tamper-evident hash-chained audit events, Ed25519 Merkle anchors & verifier (`015`)           | Records tamper-evident evidence    |
+| **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`/`v3`), known gaps, Eval Cards (`EC-0001`–`EC-0010`), baselines & CI gates | Measures system behavior           |
 
 ## Core Security Invariant
 
@@ -108,9 +108,11 @@ npm run db:bootstrap
 - `AUTH_CACHE_TTL_MS` (default `0`): opt-in short-TTL verified API-key cache (`0` = instant revocation).
 - `TRUST_PROXY` (default `false`): configure explicitly behind reverse proxies.
 
-## Database Runtime Privileges (`app_runtime` & `checkpoint_runtime` after migrations `000–014`)
+## Database Runtime Privileges (`app_runtime`, `worker_runtime` & `checkpoint_runtime` after migrations `000–015`)
 
 - `tenants`, `tenant_members`, `applications` (incl. `allowed_purposes`), `api_keys`, `consent_records`, **`provider_policies`**, and all 4 Lexicon tables: **`SELECT` only** for `app_runtime` (scoped by `FORCE RLS`).
+- `ledger_events`: **`SELECT, INSERT` only** for `app_runtime`; **`SELECT` only** for `worker_runtime` (zero `UPDATE`/`DELETE`).
+- `ledger_anchors`: **`SELECT` only** for `app_runtime`; **`SELECT, INSERT` only** for `worker_runtime` (zero `UPDATE`/`DELETE`; Ed25519 private keys sit outside PostgreSQL).
 - `processing_requests`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, route, http_status, completed_at)` only**.
 - `cortex_threads`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, updated_at, expires_at)` only**; internal LangGraph tables live in `langgraph_checkpoint` owned outside `app_runtime`.
 - `approval_grants`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (state, consumed_at, consumed_by_request_id)` only**.
@@ -126,6 +128,15 @@ npm run db:bootstrap
 - `GET /v1/approvals/:requestId/preview` — privacy-safe pending approval metadata preview (scope: `approvals:read`)
 - `POST /v1/approvals/:requestId/decide` — approve (mint single-use Ed25519 token) or reject pending review requests (scope: `approvals:decide`)
 - `GET /v1/requests/:id`, `GET /v1/decisions/:id`, `GET /v1/audit-events` — tenant-scoped metadata endpoints
+- `GET /v1/ledger/events` — paginated tenant-scoped tamper-evident hash-chained ledger metadata (scope: `audit:read`)
+- `GET /v1/ledger/verify` — verifies hash-chain continuity, Merkle roots, Ed25519 signatures, and external WORM anchors (scope: `audit:read`; `x-vajra-ledger-intact` header)
+- `GET /v1/metrics` — Prometheus-format operational metrics (scope: `audit:read`; zero raw PII/secrets)
+
+## Observability & Operational Runbooks
+
+- [slos-and-langsmith-comparison.md](docs/observability/slos-and-langsmith-comparison.md) — LangSmith vs OpenTelemetry vs Pino/Sentry layer separation and prototype SLOs
+- [grafana-vajra-dashboard.json](docs/observability/grafana-vajra-dashboard.json) — dashboard panels bound to `GET /v1/metrics`
+- Runbooks: [ledger-tamper-response.md](docs/runbooks/ledger-tamper-response.md), [provider-failover-and-outage.md](docs/runbooks/provider-failover-and-outage.md), [pii-egress-or-worker-incident.md](docs/runbooks/pii-egress-or-worker-incident.md)
 
 ## Project Status & Known Limitations
 
@@ -140,4 +151,6 @@ npm run db:bootstrap
 - Full 9-module nightly StrykerJS run is still pending (`coordinator.ts`, `graph.ts`, and `validators.ts` scored below `75%` in earlier partial runs).
 - No admin API exists yet to manage `applications.allowed_purposes` or `public.provider_policies`; configure via migrations/admin SQL.
 - Rate limiting, concurrency cap, cooldown state, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` cache are per-instance.
-- Phase 6 (Ledger hash chain, distributed OTel/Sentry) and Phase 7 (deletion saga, dashboard UI, SDK) are not implemented yet.
+- Ledger anchoring uses `createInMemoryWormAnchorSink()` in dev/tests; production deployments require independently administered retention-locked storage (S3 Object Lock / GCS Bucket Lock) and periodic Phase 7 worker scheduling.
+- Sentry integration provides a scrubbed `ErrorReporter` seam ready for `@sentry/node` transport when `SENTRY_DSN` is provisioned.
+- Phase 7 (deletion saga, dashboard UI, TypeScript SDK, production KMS, k6 load/soak) is not implemented yet.

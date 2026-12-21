@@ -20,6 +20,7 @@
     "@vajra/config": "0.1.0",
     "@vajra/cortex": "0.1.0",
     "@vajra/database": "0.1.0",
+    "@vajra/ledger": "0.1.0",
     "@vajra/pii-engine": "0.1.0",
     "@vajra/shared-types": "0.1.0",
     "@vajra/vault": "0.1.0",

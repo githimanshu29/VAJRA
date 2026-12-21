@@ -1,6 +1,11 @@
 import path from 'node:path';
 import { createPostgresApiKeyLookupRepository, createVerifiedKeyCache } from '@vajra/auth';
-import { createLogger, loadEnv } from '@vajra/config';
+import {
+  createLogger,
+  createScrubbedSentryReporter,
+  createTelemetryRecorder,
+  loadEnv,
+} from '@vajra/config';
 import {
   createFailoverCortexAdapter,
   createLangSmithCompatibleTracer,
@@ -13,6 +18,7 @@ import {
   createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
 } from '@vajra/database';
+import { createLedgerRootVerifier, createPostgresLedgerRepository } from '@vajra/ledger';
 import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
 import {
@@ -143,8 +149,24 @@ const inspectionPool = new PiiInspectionPool({
   maxInspectionChars: env.MAX_INSPECTION_CHARS,
 });
 
+const telemetry = createTelemetryRecorder({
+  serviceName: env.OTEL_SERVICE_NAME,
+  otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+});
+const errorReporter = createScrubbedSentryReporter({
+  dsn: env.SENTRY_DSN,
+});
+const ledgerRootVerifier =
+  env.LEDGER_PUBLIC_KEYS_JSON !== undefined
+    ? createLedgerRootVerifier({
+        publicKeysByKeyId: JSON.parse(env.LEDGER_PUBLIC_KEYS_JSON) as Record<string, string>,
+      })
+    : undefined;
+
 const app = createApp({
   logger,
+  telemetry,
+  errorReporter,
   ...(provider !== undefined ? { provider } : {}),
   ...(cortexAdapter !== undefined ? { cortex: { adapter: cortexAdapter, tracer } } : {}),
   bodyLimit: env.REQUEST_BODY_LIMIT,
@@ -167,6 +189,10 @@ const app = createApp({
         },
         providerPolicies: createPostgresProviderPolicyRepository(pool),
         repository: createPostgresSentinelRepository(pool),
+        ledger: {
+          repository: createPostgresLedgerRepository(pool),
+          ...(ledgerRootVerifier !== undefined ? { rootVerifier: ledgerRootVerifier } : {}),
+        },
         readinessChecks: {
           database: async () => {
             await pool.query('SELECT 1');

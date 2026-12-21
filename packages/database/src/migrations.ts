@@ -24,6 +24,7 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigrationStep[] = [
   { name: '012_phase4_checkpoint_schema.sql', role: 'admin', optional: false },
   { name: '013_phase4_approval_grants.sql', role: 'migration_owner', optional: false },
   { name: '014_provider_policies.sql', role: 'migration_owner', optional: false },
+  { name: '015_phase6_ledger_and_anchors.sql', role: 'migration_owner', optional: false },
 ] as const;
 
 export const PHASE1_SQL_FILES = DATABASE_MIGRATIONS.map((step) => step.name);
