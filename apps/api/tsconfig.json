@@ -13,7 +13,8 @@
     { "path": "../../packages/auth" },
     { "path": "../../packages/pii-engine" },
     { "path": "../../packages/vault" },
-    { "path": "../../packages/warden" }
+    { "path": "../../packages/warden" },
+    { "path": "../../packages/ledger" }
   ],
   "include": ["src/**/*.ts"]
 }

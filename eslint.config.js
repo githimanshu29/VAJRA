@@ -6,6 +6,8 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      '**/.next/**',
+      '**/next-env.d.ts',
       '**/coverage/**',
       '**/reports/**',
       '**/.stryker-tmp/**',
@@ -13,17 +15,37 @@ export default tseslint.config(
       'eslint.config.js',
       'stryker.config.mjs',
       'scripts/**/*.mjs',
+      'tests/load/**/*.js',
+      'apps/web/postcss.config.mjs',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        project: './apps/web/tsconfig.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-misused-promises': [
+        'error',
+        { checksVoidReturn: { attributes: false } },
+      ],
+    },
+  },
+  {
+    ignores: ['apps/web/**/*.{ts,tsx}'],
     languageOptions: {
       parserOptions: {
         project: './tsconfig.typecheck.json',
         tsconfigRootDir: import.meta.dirname,
       },
     },
+  },
+  {
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/consistent-type-imports': [

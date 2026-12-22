@@ -124,6 +124,7 @@ export function createOpenAiCompatibleProvider(
           headers: {
             'content-type': 'application/json',
             authorization: `Bearer ${config.apiKey}`,
+            ...(input.traceparent !== undefined ? { traceparent: input.traceparent } : {}),
           },
           body,
           signal: controller.signal,

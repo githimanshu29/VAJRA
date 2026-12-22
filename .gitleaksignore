@@ -1,0 +1,2 @@
+# Exact false-positive placeholder fingerprint in .env.example (commented CHANGE_ME string, no key material).
+0440a633bffbb4e4f5b536017898ea441c5d2412:.env.example:private-key:34

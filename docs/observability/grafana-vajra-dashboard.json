@@ -1,0 +1,55 @@
+{
+  "title": "VAJRA Sentinel — Phase 6 Observability & Ledger",
+  "uid": "vajra-sentinel-phase6",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["vajra", "sentinel", "ledger", "observability"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Request Rate",
+      "type": "timeseries",
+      "targets": [{ "expr": "rate(vajra_requests_total[5m])", "legendFormat": "req/s" }]
+    },
+    {
+      "id": 2,
+      "title": "5xx Error & Provider Failure Rate",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "rate(vajra_errors_total[5m])", "legendFormat": "5xx/s" },
+        { "expr": "rate(vajra_provider_failures_total[5m])", "legendFormat": "provider_fail/s" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Routing Split (Fast Path vs Agentic)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "rate(vajra_route_fast_path_total[5m])", "legendFormat": "fast_path" },
+        { "expr": "rate(vajra_route_agentic_total[5m])", "legendFormat": "agentic" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Enforcement Outcomes (Blocks / Approvals / Redactions)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "rate(vajra_blocks_total[5m])", "legendFormat": "blocks" },
+        { "expr": "rate(vajra_approvals_total[5m])", "legendFormat": "approvals" },
+        { "expr": "rate(vajra_redactions_total[5m])", "legendFormat": "redactions" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Downstream Token Consumption",
+      "type": "timeseries",
+      "targets": [{ "expr": "rate(vajra_tokens_total[5m])", "legendFormat": "tokens/s" }]
+    },
+    {
+      "id": 6,
+      "title": "Most Recent Request Latency (ms)",
+      "type": "stat",
+      "targets": [{ "expr": "vajra_last_request_duration_ms", "legendFormat": "ms" }]
+    }
+  ]
+}

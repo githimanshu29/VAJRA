@@ -8,10 +8,13 @@
     { "path": "./packages/pii-engine" },
     { "path": "./packages/vault" },
     { "path": "./packages/warden" },
+    { "path": "./packages/ledger" },
     { "path": "./packages/lexicon" },
     { "path": "./packages/cortex" },
     { "path": "./packages/testkit" },
     { "path": "./apps/api" },
+    { "path": "./apps/worker" },
+    { "path": "./packages/sdk" },
     { "path": "./packages/shieldbench" },
     { "path": "./packages/redforge" }
   ]

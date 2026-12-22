@@ -33,14 +33,17 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Build backend workspaces (generates workspace dist/*.d.ts for @vajra/web)
+        run: npx tsc -b
+
       - name: Lint
         run: npm run lint
 
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build workspaces
-        run: npm run build
+      - name: Build web console
+        run: npm run build:web
 
       - name: Run unit tests
         run: npm run test:unit

@@ -4,13 +4,13 @@
 
 > **Scope disclaimer:** VAJRA is a **DPDP-aligned technical prototype**, not legally certified or legally compliant software. Legal interpretation and compliance certification are outside the scope of this engineering project. **It is not yet production-ready** (see [Project Status & Limitations](#project-status--known-limitations)).
 
-> **Current status:** **Phase 5 (`@vajra/redforge` v1) + Pre-Phase 5 Security Hardening complete locally** (package version `0.1.0`; Phase 1 Sentinel, Phase 2 PII/Vault/Warden, Phase 3 Lexicon, Phase 4 Cortex, Phase 4.1 hardening, Groq/Gemini failover, Phase 5 RedForge `EC-0009`, plus **tenant/application provider allowlist governance (`014_provider_policies.sql`)**, **fail-closed `VAJRA_ENV` + `NODE_ENV` test-mode guard**, **known-gaps registry (`docs/security/known-gaps.json`)**, **authoritative Cortex path ADR-0009**, and **SHA-256 baseline manifest (`docs/baselines/pre-redforge-manifest.json`)**).
+> **Current status:** **Phases 0–7 complete locally (including `@vajra/worker`, `@vajra/sdk`, `016_phase7_deletion_and_outbox.sql`, and the `@vajra/web` Sovereign Ledger & Redaction Desk console).** Package version `0.1.0`. Live Sentinel + Neon (`000–016`) + Groq/Gemini + `@vajra/web` desk/ledger/providers verified; production integrations, visual browser audit, Toxiproxy chaos run, and mutation hardening above `75%` remain open.
 
 ## Project Status Matrix
 
 | Capability                                                                                        | Status                      | Details                                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sentinel gateway (`apps/api`), Argon2id auth, rate limits, registered purposes                    | **Implemented**             | Scoped API keys, Ed25519 approval tokens (`ADR-0006`), `FORCE RLS` (`000–014`)                                                                              |
+| Sentinel gateway (`apps/api`), Argon2id auth, rate limits, registered purposes                    | **Implemented**             | Scoped API keys, optional env-wired Ed25519 approval tokens (`ADR-0006`), `FORCE RLS` (`000–016`)                                                           |
 | Per-tenant/app provider allowlist (`014_provider_policies.sql`)                                   | **Implemented**             | Default-deny; caller `preferredProvider`/`allowProviderFallback` only narrow within policy; enforced across Sentinel, failover adapter, Cortex, and Lexicon |
 | Explicit `VAJRA_ENV` + `NODE_ENV` test-mode guard                                                 | **Implemented**             | Unauthenticated test bypass forbidden unless **both** equal `'test'`; external vendors still fail closed without policy                                     |
 | `@vajra/pii-engine` (`v0.4.0`), `@vajra/vault`, Warden, Output DLP, egress re-scan                | **Implemented**             | 8 structured Indian PII detectors, Devanagari exemption, per-finding `ObfuscationSignals`, bounded `PiiInspectionPool` (`413`/`503`)                        |
@@ -19,8 +19,9 @@
 | `@vajra/cortex` checkpointed LangGraph path (`createCortexGraph` / `invokeAuthorizedCortexGraph`) | **Experimentally verified** | Tested in `graph.test.ts` and `checkpoint.integration.test.ts` (`PostgresSaver`), **not** called by Sentinel HTTP routes                                    |
 | `@vajra/redforge` (`EC-0009`, 24 offline synthetic cases)                                         | **Experimentally verified** | Isolated loopback/`in-memory` only; deterministic Cortex offline run (`ASR = 0`, disclosed limitations)                                                     |
 | Known detection gaps (`docs/security/known-gaps.json`)                                            | **Known limitation**        | Number words, base64-encoded PAN-like data, and non-Devanagari mixed Indic digits tracked as open `gap` items                                               |
-| Ledger SHA-256 hash chain & distributed OTel/Sentry (Phase 6)                                     | **Planned**                 | Not implemented yet                                                                                                                                         |
-| Async deletion saga, dashboard UI, SDK, production KMS (Phase 7)                                  | **Planned**                 | Not implemented yet                                                                                                                                         |
+| Ledger SHA-256 hash chain, external Ed25519 Merkle anchors & OTel/Sentry/Pino scrub (Phase 6)     | **Implemented**             | `@vajra/ledger`, `015_phase6_ledger_and_anchors.sql`, `EC-0010`, dashboard & runbooks (dev WORM sink; prod S3 Object Lock / DSN pending)                    |
+| Deletion saga, transactional outbox, `pg-boss` v12 worker & `@vajra/sdk` (Phase 7 backend)        | **Implemented**             | `apps/worker`, `packages/sdk`, `016_phase7_deletion_and_outbox.sql`, `EC-0011`, Dockerfiles, k6/Toxiproxy templates                                         |
+| Dashboard UI (`apps/web`, `@vajra/web`)                                                           | **Implemented**             | Next.js 16 App Router + BFF proxy (`/api/vajra/**`), 6 screens (`Desk`, `Queue`, `Ledger`, `Erasure`, `Vendors`, `Bench`), mineral light/Iron-Slate dark UI |
 
 ## Authoritative Cortex Execution Path
 
@@ -43,19 +44,22 @@ A paced live evaluation ([report](docs/benchmark-reports/cortex/task4-live-paced
 
 ## Subsystems
 
-| Codename                                 | Responsibility                                                                                | Authority                          |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, purposes, provider policy, approvals, egress re-scan, proxy   | Accept/reject API requests         |
-| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, Ed25519 approval tokens (`kid`), cache, HMAC                        | Verifies caller, tenant & grants   |
-| **Database** (`packages/database`)       | Drizzle schema, migrations `000–014`, `FORCE RLS`, repositories                               | Enforces tenant isolation in DB    |
-| **PII Engine** (`packages/pii-engine`)   | 4 offset-mapped views, 8 Indian detectors (`v0.4.0`), cross-msg same-role                     | Privacy-safe findings (no raw PII) |
-| **Warden** (`packages/warden`)           | Confidence-tiered rules, Output DLP parity & monotonic decision lattice                       | Final security authority           |
-| **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption                                | Applies approved transformations   |
-| **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks + provider policy seam)     | Authorized evidence only           |
-| **Cortex** (`packages/cortex`)           | `runCortexEvaluation` live path + tested `PostgresSaver` graph, Tool Gateway, scrubbing       | Recommendations; tighten only      |
-| **RedForge** (`packages/redforge`)       | Isolated offline adversarial runner (`EC-0009`, `24` cases, dev-only promotion)               | Tests isolated environments only   |
-| **Ledger** _(Phase 6)_                   | Append-only, hash-linked audit history                                                        | Records security-relevant evidence |
-| **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`/`v3`), known gaps, Eval Cards (`EC-0001`–`EC-0009`), baselines & CI gates | Measures system behavior           |
+| Codename                                 | Responsibility                                                                                          | Authority                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Sentinel** (`apps/api`)                | Express 5 gateway, auth/limits, purposes, provider policy, approvals, egress re-scan, proxy             | Accept/reject API requests         |
+| **Auth** (`packages/auth`)               | Opaque Argon2id API keys, Ed25519 approval tokens (`kid`), cache, HMAC                                  | Verifies caller, tenant & grants   |
+| **Database** (`packages/database`)       | Drizzle schema, migrations `000–014`, `FORCE RLS`, repositories                                         | Enforces tenant isolation in DB    |
+| **PII Engine** (`packages/pii-engine`)   | 4 offset-mapped views, 8 Indian detectors (`v0.4.0`), cross-msg same-role                               | Privacy-safe findings (no raw PII) |
+| **Warden** (`packages/warden`)           | Confidence-tiered rules, Output DLP parity & monotonic decision lattice                                 | Final security authority           |
+| **Vault** (`packages/vault`)             | Masking, opaque tokenization & AES-256-GCM envelope encryption                                          | Applies approved transformations   |
+| **Lexicon** (`packages/lexicon`)         | Versioned policy RAG (FTS + pgvector hybrid RRF + citation checks + provider policy seam)               | Authorized evidence only           |
+| **Cortex** (`packages/cortex`)           | `runCortexEvaluation` live path + tested `PostgresSaver` graph, Tool Gateway, scrubbing                 | Recommendations; tighten only      |
+| **RedForge** (`packages/redforge`)       | Isolated offline adversarial runner (`EC-0009`, `24` cases, dev-only promotion)                         | Tests isolated environments only   |
+| **Ledger** (`packages/ledger`)           | Tamper-evident hash-chained audit events, Ed25519 Merkle anchors & verifier (`015`)                     | Records tamper-evident evidence    |
+| **Worker** (`apps/worker`)               | `pg-boss` v12 deletion saga, transactional outbox relay & DLQ (`016`)                                   | Asynchronous erasure execution     |
+| **SDK** (`packages/sdk`)                 | Zod-validated TypeScript client & fail-closed Express 5 middleware                                      | Public integration layer           |
+| **Web** (`apps/web`)                     | Next.js 16 BFF console (zero browser secrets; `Desk`, `Queue`, `Ledger`, `Erasure`, `Vendors`, `Bench`) | Human operations & evidence UI     |
+| **ShieldBench** (`packages/shieldbench`) | Datasets (`v1`/`v2`/`v3`), known gaps, Eval Cards (`EC-0001`–`EC-0011`), baselines & CI gates           | Measures system behavior           |
 
 ## Core Security Invariant
 
@@ -75,6 +79,8 @@ Agents may tighten a security decision; they must **never** relax a deterministi
 
 ```bash
 npm install
+npm run dev:web                   # Starts @vajra/web Next.js console on http://localhost:3001
+npm run build:web                 # Builds @vajra/web only (root `npm run build` builds backend + web)
 npm run shield:daily              # format:check, lint, typecheck, build, test:unit, test:property, eval:smoke
 npm run eval:pii                  # PII benchmark on v1 (520) + v2 (121) + v3 (22 benign/suspicious Devanagari & obf)
 npm run eval:pii:perf             # Inspection p50/p95/p99 + concurrent event-loop delay benchmark & regression gates
@@ -87,9 +93,10 @@ npm run eval:cortex:compare       # Alias for 3-arm paired comparison (offline d
 npm run redforge:smoke            # Isolated offline RedForge suite (EC-0009, 24 cases, vs redforge-baseline.json)
 npm run baseline:verify           # Verifies SHA-256 hashes in docs/baselines/pre-redforge-manifest.json
 npm run test:mutation             # StrykerJS across 9 critical modules (ignoreStatic: true, nightly CI 60m timeout)
-npm run test:integration          # Testcontainers PostgreSQL + pgvector: RLS (000–014), auth, Sentinel, approvals, checkpoints, Lexicon & EC-0004
+npm run test:integration          # Testcontainers PostgreSQL + pgvector: RLS (000–016), auth, Sentinel, approvals, checkpoints, Lexicon, Ledger & Deletion
 npm run openapi:generate          # Regenerates docs/api/openapi.json from Zod schemas (run npm run build first)
-npm run db:bootstrap              # Role-separated, checksum-verified SQL bootstrap/migration runner (000–014)
+npm run db:bootstrap              # Role-separated, checksum-verified SQL bootstrap/migration runner (000–016; loads root .env)
+npm run db:seed:dev               # Dev-only idempotent seed for local-dev tenant, app, provider_policies & one-time API key
 ```
 
 Bootstrapping a fresh PostgreSQL / Neon database (role separation strictly enforced):
@@ -98,19 +105,25 @@ Bootstrapping a fresh PostgreSQL / Neon database (role separation strictly enfor
 $env:ADMIN_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/vajra"
 $env:MIGRATION_DATABASE_URL="postgresql://migration_owner:<password>@localhost:5432/vajra"
 npm run db:bootstrap
+npm run db:seed:dev   # Development only — refuses staging/production; prints one-time VAJRA_API_KEY
 ```
+
+> **Neon PostgreSQL 16/17 note:** Because `neondb_owner` is non-superuser, grant `INHERIT TRUE, SET TRUE` on `migration_owner`, `auth_lookup`, and `checkpoint_runtime` to `neondb_owner`, and temporarily `GRANT CREATE ON SCHEMA public TO auth_lookup;` while running `db:bootstrap` (then immediately `REVOKE CREATE ON SCHEMA public FROM auth_lookup;`). Migrations `000–016` verified cleanly on Neon with zero checksum edits.
 
 ### Notable Governance Environment Variables
 
 - `VAJRA_ENV`: `'development' | 'test' | 'staging' | 'production'`. Unauthenticated test bypass (`allowUnauthenticatedForTests: true`) is permitted **only** when both `VAJRA_ENV === 'test'` and `NODE_ENV === 'test'`.
 - `GROQ_API_KEY` / `GEMINI_API_KEY` (`LLM_DEFAULT_PROVIDER`, `GROQ_MODEL=qwen/qwen3.8-27b`, `GEMINI_MODEL=gemini-2.5-flash`): wired in `apps/api/src/server.ts`, strictly gated at runtime by `public.provider_policies`.
-- `PRINCIPAL_REF_SECRET` (optional, `>=32` bytes): derives tenant-scoped HMAC-SHA256 `dp_v1_<64hex>` `data_principal_ref` pseudonyms from `metadata.dataPrincipalRef`.
+- `APPROVAL_SIGNING_KEY_ID`, `APPROVAL_PRIVATE_KEY_PEM`, `APPROVAL_PUBLIC_KEYS_JSON` (optional): wired via `apps/api/src/approvals-config.ts` for ADR-0006 Ed25519 approval tokens (fails closed `503` when unset).
+- `PRINCIPAL_REF_SECRET` (optional, `>=32` bytes): derives tenant-scoped HMAC-SHA256 `dp_v1_<64hex>` `data_principal_ref` pseudonyms from `metadata.dataPrincipalRef` and erasure requests.
 - `AUTH_CACHE_TTL_MS` (default `0`): opt-in short-TTL verified API-key cache (`0` = instant revocation).
 - `TRUST_PROXY` (default `false`): configure explicitly behind reverse proxies.
 
-## Database Runtime Privileges (`app_runtime` & `checkpoint_runtime` after migrations `000–014`)
+## Database Runtime Privileges (`app_runtime`, `worker_runtime` & `checkpoint_runtime` after migrations `000–016`)
 
 - `tenants`, `tenant_members`, `applications` (incl. `allowed_purposes`), `api_keys`, `consent_records`, **`provider_policies`**, and all 4 Lexicon tables: **`SELECT` only** for `app_runtime` (scoped by `FORCE RLS`).
+- `ledger_events`: **`SELECT, INSERT` only** for `app_runtime`; **`SELECT` only** for `worker_runtime` (zero `UPDATE`/`DELETE`).
+- `ledger_anchors`: **`SELECT` only** for `app_runtime`; **`SELECT, INSERT` only** for `worker_runtime` (zero `UPDATE`/`DELETE`; Ed25519 private keys sit outside PostgreSQL).
 - `processing_requests`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, route, http_status, completed_at)` only**.
 - `cortex_threads`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (status, updated_at, expires_at)` only**; internal LangGraph tables live in `langgraph_checkpoint` owned outside `app_runtime`.
 - `approval_grants`: **`SELECT`, `INSERT`**, plus column-level **`UPDATE (state, consumed_at, consumed_by_request_id)` only**.
@@ -126,6 +139,44 @@ npm run db:bootstrap
 - `GET /v1/approvals/:requestId/preview` — privacy-safe pending approval metadata preview (scope: `approvals:read`)
 - `POST /v1/approvals/:requestId/decide` — approve (mint single-use Ed25519 token) or reject pending review requests (scope: `approvals:decide`)
 - `GET /v1/requests/:id`, `GET /v1/decisions/:id`, `GET /v1/audit-events` — tenant-scoped metadata endpoints
+- `GET /v1/ledger/events` — paginated tenant-scoped tamper-evident hash-chained ledger metadata (scope: `audit:read`)
+- `GET /v1/ledger/verify` — verifies hash-chain continuity, Merkle roots, Ed25519 signatures, and external WORM anchors (scope: `audit:read`; `x-vajra-ledger-intact` header)
+- `POST /v1/deletion-requests`, `GET /v1/deletion-requests/:id`, `POST /v1/deletion-requests/:id/retry` — idempotent data-principal deletion saga (scopes: `deletions:write`, `deletions:read`; `providerDeletionClaimed: false` DB CHECK)
+- `GET /v1/metrics` — Prometheus-format operational metrics (scope: `audit:read`; zero raw PII/secrets)
+
+## Observability & Operational Runbooks
+
+- [slos-and-langsmith-comparison.md](docs/observability/slos-and-langsmith-comparison.md) — LangSmith vs OpenTelemetry vs Pino/Sentry layer separation and prototype SLOs
+- [grafana-vajra-dashboard.json](docs/observability/grafana-vajra-dashboard.json) — dashboard panels bound to `GET /v1/metrics`
+- Runbooks: [ledger-tamper-response.md](docs/runbooks/ledger-tamper-response.md), [provider-failover-and-outage.md](docs/runbooks/provider-failover-and-outage.md), [pii-egress-or-worker-incident.md](docs/runbooks/pii-egress-or-worker-incident.md)
+
+## Verification Snapshot (2026-12-22)
+
+| Check                                                       | Status               | Measured Result                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neon migrations (`000–016`)                                 | **PASS**             | All 17 SQL files applied unmodified; final `public` ACL keeps `auth_lookup` `USAGE`-only                                                                                                                                                                                                                                                                                                        |
+| Live E2E (`@vajra/web` + Sentinel + Neon + Groq/Gemini)     | **PASS** (partial)   | `Invoice A18` (`200`, `groq`), `Devanagari` (`200`, `gemini`, redacted, no false `202`), `PAN` (`200`, `auto->groq`, redacted), `Aadhaar` (`403`, `0` egress), `ZWSP Obf` (`202`), `Ledger /verify` (`intact`, `4` events). Cold-start `PiiInspectionPool` hit `1s` timeout on the first 2 calls under Docker build load (failed closed `503`).                                                 |
+| `k6` liveness load (`grafana/k6:latest`, `10` VUs, `15s`)   | **PASS**             | `701/701` (`100%`), `0.00%` failed, `46.36 req/s`, `p(95) = 32.63 ms` (`< 250 ms`). `/health/live` only — authenticated LLM soak not run.                                                                                                                                                                                                                                                       |
+| Docker smoke builds (`Dockerfile.api`, `Dockerfile.worker`) | **PASS**             | Fixed both to run `npx tsc -b` (instead of root `npm run build`); `vajra-api:smoke` booted on `node:22-alpine` (`production`, non-root `vajra`, `/health/live` `200` in `2.4 ms`).                                                                                                                                                                                                              |
+| Full 9-module StrykerJS (`npm run test:mutation`)           | **BELOW `75%` GATE** | **`73.18%` total / `78.30%` covered** (`1,253` killed, `24` timeout, `354` survived, `114` no cov, `0` errors, `57m59s`; exited `1` under `break: 75`).                                                                                                                                                                                                                                         |
+| Visual browser audit (Playwright `chromium-1259`)           | **PASS**             | All 6 desktop routes (`1440×900` light + Iron-Slate dark) + 4 mobile routes (`390×844`): `0` console/page errors, `0` failed requests, `0` overflow, all 3 fonts loaded, live Devanagari `200` + acetate reveal, Ledger `INTACT`, mobile drawer verified. Fixed 4 visual defects (`devIndicators: false`, Ledger `tbody` spine clipping, single-line chart labels, Vendors single-line status). |
+| Live Queue / Erasure / `@vajra/worker` E2E on Neon          | **NOT RUN**          | Pending `PRINCIPAL_REF_SECRET`, Ed25519 approval keys in `.env`, and `worker_runtime` login setup.                                                                                                                                                                                                                                                                                              |
+| Live Toxiproxy fault injection                              | **NOT RUN**          | `ghcr.io/shopify/toxiproxy:2.11.0` not pulled/executed locally yet.                                                                                                                                                                                                                                                                                                                             |
+| Merge `feature` → `main` via PR                             | **NOT RUN**          | `gh` CLI unavailable; PR creation/merge left to maintainer after CI review.                                                                                                                                                                                                                                                                                                                     |
+
+### Full 9-Module StrykerJS Scores (2026-12-22)
+
+| Module                                        |      Total | Covered | Killed | Timeout | Survived | No Cov |
+| --------------------------------------------- | ---------: | ------: | -----: | ------: | -------: | -----: |
+| `packages/warden/src/deterministic-policy.ts` | **95.86%** |  95.86% |    162 |       0 |        7 |      0 |
+| `packages/warden/src/lattice.ts`              | **91.89%** |  94.44% |     33 |       1 |        2 |      1 |
+| `packages/vault/src/redactor.ts`              | **88.42%** |  89.36% |     84 |       0 |       10 |      1 |
+| `packages/pii-engine/src/validators.ts`       | **85.06%** |  89.70% |    148 |       0 |       17 |      9 |
+| `packages/auth/src/approval-token.ts`         | **84.78%** |  87.31% |    117 |       0 |       17 |      4 |
+| `packages/pii-engine/src/overlap.ts`          | **80.73%** |  82.24% |     86 |       2 |       19 |      2 |
+| `packages/cortex/src/coordinator.ts`          |     70.23% |  76.03% |     92 |       0 |       29 |     10 |
+| `packages/pii-engine/src/normalization.ts`    |     65.38% |  68.24% |    385 |      21 |      189 |     26 |
+| `packages/cortex/src/graph.ts`                |     53.87% |  69.52% |    146 |       0 |       64 |     61 |
 
 ## Project Status & Known Limitations
 
@@ -134,10 +185,13 @@ npm run db:bootstrap
 - Free-text person names and street addresses (English or Hinglish) are not yet covered.
 - Frozen held-out label flaw disclosed honestly: `PII-V2-SHNG-H04` (`'Node pool 98765 43210 scaled.'`) in `pii-corpus-v2.ts` remains unmutated (`53/54`).
 - The mandatory egress re-scan catches redaction/transformer defects and policy bypasses, **not** identifiers missed by `@vajra/pii-engine` on both passes.
-- `apps/api/src/server.ts` wires Groq/Gemini failover and `providerPolicies` when `DATABASE_URL` and keys are set, but does **not** yet wire Ed25519 approval keys or Postgres consent lookups from env by default (`X-VAJRA-Approval-Token` fails closed `503` until configured).
+- `apps/api/src/server.ts` wires Groq/Gemini failover, `providerPolicies`, `ledger`, `deletions`, and optional Ed25519 approval keys (`APPROVAL_SIGNING_KEY_ID` / `APPROVAL_PRIVATE_KEY_PEM` / `APPROVAL_PUBLIC_KEYS_JSON` via `approvals-config.ts`). Postgres consent lookups are not yet wired into `server.ts`.
+- `PiiInspectionPool` cold worker spawn can exceed the default `1000 ms` `PII_WORKER_TIMEOUT_MS` under heavy CPU load (failing closed `503 inspection_unavailable`); pre-warming or separating spawn timeout from task timeout is a follow-up item.
 - `server.ts` defaults to `redactionMode: 'mask'`; `InMemoryTokenMappingStore` and `createLocalEnvKms` are dev/test adapters pending production KMS and encrypted persistent storage.
 - `012_phase4_checkpoint_schema.sql` still grants `USAGE, CREATE` on `langgraph_checkpoint` to `checkpoint_runtime`.
-- Full 9-module nightly StrykerJS run is still pending (`coordinator.ts`, `graph.ts`, and `validators.ts` scored below `75%` in earlier partial runs).
+- Overall 9-module mutation score is **`73.18%`** (below `break: 75`), driven primarily by `normalization.ts` (`65.38%`), `graph.ts` (`53.87%`), and `coordinator.ts` (`70.23%`). Thresholds were intentionally **not** lowered.
 - No admin API exists yet to manage `applications.allowed_purposes` or `public.provider_policies`; configure via migrations/admin SQL.
 - Rate limiting, concurrency cap, cooldown state, in-memory HMAC nonce store, and optional `AUTH_CACHE_TTL_MS` cache are per-instance.
-- Phase 6 (Ledger hash chain, distributed OTel/Sentry) and Phase 7 (deletion saga, dashboard UI, SDK) are not implemented yet.
+- Ledger anchoring uses `createInMemoryWormAnchorSink()` in dev/tests; production deployments require independently administered retention-locked storage (S3 Object Lock / GCS Bucket Lock) and periodic worker scheduling.
+- Sentry integration provides a scrubbed `ErrorReporter` seam ready for `@sentry/node` transport when `SENTRY_DSN` is provisioned.
+- Production KMS, persistent Vault token store, distributed rate limiting/auth cache, real S3/GCS WORM anchor sink, authenticated `k6` soak tests, live Toxiproxy fault injection, and live Queue/Erasure/Worker E2E on Neon remain pending.

@@ -7,10 +7,16 @@ import {
   auditEventRecordSchema,
   chatCompletionRequestSchema,
   chatCompletionResponseSchema,
+  createDeletionRequestSchema,
+  deletionJobRecordSchema,
+  deletionRequestAcceptedResponseSchema,
   healthLiveResponseSchema,
   healthReadyResponseSchema,
   idempotentReplayResponseSchema,
+  ledgerEventRecordSchema,
+  ledgerVerifyResponseSchema,
   paginatedAuditEventsResponseSchema,
+  paginatedLedgerEventsResponseSchema,
   pendingApprovalResponseSchema,
   processingRequestRecordSchema,
   providersListResponseSchema,
@@ -83,6 +89,12 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         SecurityDecisionRecord: toOpenApiSchema(securityDecisionRecordSchema),
         AuditEventRecord: toOpenApiSchema(auditEventRecordSchema),
         PaginatedAuditEventsResponse: toOpenApiSchema(paginatedAuditEventsResponseSchema),
+        LedgerEventRecord: toOpenApiSchema(ledgerEventRecordSchema),
+        PaginatedLedgerEventsResponse: toOpenApiSchema(paginatedLedgerEventsResponseSchema),
+        LedgerVerifyResponse: toOpenApiSchema(ledgerVerifyResponseSchema),
+        CreateDeletionRequest: toOpenApiSchema(createDeletionRequestSchema),
+        DeletionJobRecord: toOpenApiSchema(deletionJobRecordSchema),
+        DeletionRequestAcceptedResponse: toOpenApiSchema(deletionRequestAcceptedResponseSchema),
         ApiErrorResponse: toOpenApiSchema(apiErrorResponseSchema),
       },
     },
@@ -401,6 +413,181 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             '403': errorResponse('API key missing audit:read scope'),
             '429': errorResponse('Rate limit exceeded'),
             '503': errorResponse('Persistence unavailable or concurrency limit reached'),
+          },
+        },
+      },
+      '/v1/ledger/events': {
+        get: {
+          tags: ['Governance'],
+          summary: 'List tenant-scoped hash-chained Ledger events',
+          'x-vajra-required-scopes': ['audit:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'limit',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 },
+            },
+            {
+              name: 'afterSeq',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated tamper-evident ledger metadata (no raw prompts or PII)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/PaginatedLedgerEventsResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid query parameters'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing audit:read scope'),
+            '503': errorResponse('Ledger unavailable'),
+          },
+        },
+      },
+      '/v1/ledger/verify': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Verify tenant Ledger hash-chain, Merkle roots, signatures, and anchors',
+          'x-vajra-required-scopes': ['audit:read'],
+          security: v1Security,
+          responses: {
+            '200': {
+              description:
+                'Tamper-evident verification result (status intact or tampered; x-vajra-ledger-intact header)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/LedgerVerifyResponse' },
+                },
+              },
+            },
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing audit:read scope'),
+            '503': errorResponse('Ledger unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests': {
+        post: {
+          tags: ['Governance'],
+          summary: 'Start an idempotent data-principal deletion saga (queued via outbox)',
+          'x-vajra-required-scopes': ['deletions:write'],
+          security: v1Security,
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateDeletionRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Idempotent replay of existing deletion job',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionRequestAcceptedResponse' },
+                },
+              },
+            },
+            '202': {
+              description: 'Deletion job queued with transactional outbox event',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionRequestAcceptedResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid payload or idempotency key'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:write scope'),
+            '409': errorResponse('Idempotency key reused for a different principal'),
+            '503': errorResponse('Deletion service or PRINCIPAL_REF_SECRET unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests/{id}': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Get tenant-scoped deletion job progress and step results',
+          'x-vajra-required-scopes': ['deletions:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Deletion job metadata (pseudonymized, no raw PII)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionJobRecord' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:read scope'),
+            '404': errorResponse('Deletion job not found'),
+            '503': errorResponse('Deletion service unavailable'),
+          },
+        },
+      },
+      '/v1/deletion-requests/{id}/retry': {
+        post: {
+          tags: ['Governance'],
+          summary: 'Retry a partial, failed, or dead-letter deletion job',
+          'x-vajra-required-scopes': ['deletions:write'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Deletion job requeued (or unchanged if already completed/queued)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/DeletionJobRecord' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing deletions:write scope'),
+            '404': errorResponse('Deletion job not found'),
+            '503': errorResponse('Deletion service unavailable'),
+          },
+        },
+      },
+      '/v1/metrics': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Expose Prometheus-format operational metrics (privacy-safe)',
+          'x-vajra-required-scopes': ['audit:read'],
+          security: v1Security,
+          responses: {
+            '200': {
+              description: 'Prometheus exposition text/plain metrics',
+              content: { 'text/plain': { schema: { type: 'string' } } },
+            },
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing audit:read scope'),
           },
         },
       },

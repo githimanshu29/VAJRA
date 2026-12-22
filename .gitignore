@@ -1,11 +1,14 @@
 DPDP_Shield_Engineering_Specification_v1.md
 ENGINEERING_SPEC.md
+VAJRA_UI_GUIDE.md
 
 # Dependencies
 node_modules/
 
 # Build outputs
 dist/
+.next/
+next-env.d.ts
 *.tsbuildinfo
 
 # Coverage & reports
