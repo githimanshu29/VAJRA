@@ -53,7 +53,9 @@ const ROLE_PERMISSIONS: Readonly<Record<DashboardRole, ReadonlySet<DashboardPerm
 const dashboardUserSchema = z.strictObject({
   id: z.uuid(),
   email: z.email().transform((s) => s.toLowerCase()),
-  passwordHash: z.string().regex(/^scrypt\$[a-f0-9]{32,}\$[a-f0-9]{64,128}$/),
+  // Canonical `scrypt:<saltHex>:<hashHex>` avoids Next.js dotenv-expand stripping `$...` vars.
+  // Legacy `scrypt$<saltHex>$<hashHex>` remains accepted for non-dotenv env providers.
+  passwordHash: z.string().regex(/^scrypt[:$][a-f0-9]{32,}[:$][a-f0-9]{64,128}$/),
   tenantId: z.uuid(),
   role: dashboardRoleSchema,
 });
@@ -159,14 +161,14 @@ export function loadDashboardAuthConfig(
 export function hashDashboardPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, Buffer.from(salt, 'hex'), 32).toString('hex');
-  return `scrypt$${salt}$${hash}`;
+  return `scrypt:${salt}:${hash}`;
 }
 
 export function verifyDashboardPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const saltHex = parts[1];
-  const expectedHex = parts[2];
+  const match = /^scrypt([:$])([a-f0-9]{32,})\1([a-f0-9]{64,128})$/.exec(storedHash);
+  if (match === null) return false;
+  const saltHex = match[2];
+  const expectedHex = match[3];
   if (!saltHex || !expectedHex) return false;
   const expected = Buffer.from(expectedHex, 'hex');
   const actual = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);

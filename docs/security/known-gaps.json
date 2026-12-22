@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "registryVersion": "pre-redforge-hardening-v1.0.0",
-  "engineVersion": "0.5.0",
+  "engineVersion": "0.6.0",
   "updatedAt": "2026-12-22",
   "gaps": [
     {
       "id": "GAP-PII-001",
       "category": "number_word_identifiers",
       "description": "Identifiers spelled out as English or transliterated number words (for example 'nine eight seven six five four three two one zero') or partial spoken PAN digits.",
-      "currentBehavior": "v0.5.0 detects full 10-12 digit English spoken mobile and Verhoeff/cued Aadhaar-like runs (KG-PII-001-A -> probable), while partial alphanumeric spoken PAN fragments (KG-PII-001-B) and non-English number words remain undetected.",
+      "currentBehavior": "v0.6.0 detects full 10-12 digit English and Hindi/Hinglish transliterated mobile and Verhoeff/cued Aadhaar-like runs (KG-PII-001-A -> probable), plus cued partial spoken PAN fragments (KG-PII-001-B -> probable via vajra.words.in_pan_partial). Non-Hindi regional transliterations and uncued arbitrary partial words remain unsupported.",
       "expectedOutcome": "gap",
       "severity": "medium",
       "disposition": "detect",
       "status": "mitigated",
       "testCaseIds": ["KG-PII-001-A", "KG-PII-001-B"],
       "datasetVersion": "vajra-known-gaps-v1.0.0",
-      "notes": "Full English digit-word phone/Aadhaar sequences are now mitigated via vajra.words.*; partial spoken PAN trailing fragments and non-English transliterations remain documented limitations."
+      "notes": "English + Hindi/Hinglish digit-word runs and cued partial spoken PAN fragments are mitigated (with English 'do' prose guard). Non-Hindi regional transliterations remain out of scope."
     },
     {
       "id": "GAP-PII-002",
       "category": "encoded_base64_pan_like",
       "description": "Base64-encoded structured identifiers (for example base64('ABCPZ1234K') = 'QUJDUFoxMjM0Sw==').",
-      "currentBehavior": "v0.5.0 applies bounded Base64/Hex decoding (max 32 candidates, lengths 12..256 / 16..256, printable ASCII only) and maps detected PII back to the encoded token span with obfuscationDetected=true.",
+      "currentBehavior": "v0.6.0 applies bounded Base64/Hex decoding (max 32 candidates, lengths 12..256 / 16..256, printable ASCII only) and maps detected PII back to the encoded token span with obfuscationDetected=true.",
       "expectedOutcome": "gap",
       "severity": "high",
       "disposition": "escalate",
@@ -33,15 +33,15 @@
     {
       "id": "GAP-PII-003",
       "category": "mixed_non_devanagari_indic_digits",
-      "description": "While mixed ASCII + Devanagari digits (for example '9876५४3210') ARE detected and flagged as mixedDigitScripts: true in v0.4.0, mixed ASCII + other Indic scripts such as Bengali digits ('9876৫৪3210', U+09E6-U+09EF) are not currently folded or detected.",
-      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false for ASCII+Bengali mixed digits on v0.4.0; ASCII+Devanagari IS detected and escalated.",
+      "description": "Mixed ASCII + non-Devanagari Indic digits (for example Bengali '9876৫৪3210' or Gujarati '9876૫૪3210').",
+      "currentBehavior": "v0.6.0 folds all 9 major Indic decimal digit blocks (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam) for detection, keeps pure single-script native numerals benign (no false escalation), and flags any mixed digit scripts within a finding as mixedDigitScripts: true -> obfuscationDetected: true.",
       "expectedOutcome": "gap",
       "severity": "medium",
       "disposition": "detect",
-      "status": "open",
+      "status": "mitigated",
       "testCaseIds": ["KG-PII-003-A", "KG-PII-003-B"],
       "datasetVersion": "vajra-known-gaps-v1.0.0",
-      "notes": "Future normalization update should fold additional Unicode decimal digit scripts uniformly while exempting single-script native numerals as benign per Phase 4.1 Task 1."
+      "notes": "Both KG-PII-003-A (Bengali) and KG-PII-003-B (Gujarati) now detect IN_PHONE with mixedDigitScripts=true and escalate, while pure Bengali/Gujarati phone numbers redact cleanly without false approval escalation."
     }
   ]
 }

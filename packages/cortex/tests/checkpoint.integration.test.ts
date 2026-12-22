@@ -120,12 +120,18 @@ describe('@vajra/cortex isolated PostgresSaver & cross-tenant thread protection'
   });
 
   it('isolates LangGraph checkpoints to checkpoint_runtime, blocks cross-tenant thread resume, and prunes expired threads', async () => {
-    // 1. Role separation: app_runtime cannot touch langgraph_checkpoint; checkpoint_runtime cannot touch public tables.
+    // 1. Role separation: app_runtime cannot touch langgraph_checkpoint; checkpoint_runtime cannot touch public tables or run DDL/TRUNCATE.
     await expect(
       appPool.query('SELECT count(*) FROM langgraph_checkpoint.checkpoints;'),
     ).rejects.toMatchObject({ code: '42501' });
     await expect(
       checkpointPool.query('SELECT count(*) FROM public.processing_requests;'),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      checkpointPool.query('CREATE TABLE langgraph_checkpoint.rogue_tbl (id int);'),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      checkpointPool.query('TRUNCATE TABLE langgraph_checkpoint.checkpoints;'),
     ).rejects.toMatchObject({ code: '42501' });
 
     const threadRepo = createPostgresCortexThreadRepository(appPool);

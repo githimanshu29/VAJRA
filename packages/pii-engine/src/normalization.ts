@@ -60,9 +60,43 @@ const ZERO_WIDTH_CODE_POINTS = new Set<number>([
   0xfeff, // Byte order mark / ZWNBSP
 ]);
 
+const INDIC_DIGIT_BLOCKS = [
+  { script: 'devanagari', zero: 0x0966 },
+  { script: 'bengali', zero: 0x09e6 },
+  { script: 'gurmukhi', zero: 0x0a66 },
+  { script: 'gujarati', zero: 0x0ae6 },
+  { script: 'oriya', zero: 0x0b66 },
+  { script: 'tamil', zero: 0x0be6 },
+  { script: 'telugu', zero: 0x0c66 },
+  { script: 'kannada', zero: 0x0ce6 },
+  { script: 'malayalam', zero: 0x0d66 },
+] as const;
+
+function buildIndicDigitMap(): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const block of INDIC_DIGIT_BLOCKS) {
+    for (let d = 0; d <= 9; d += 1) {
+      map[String.fromCodePoint(block.zero + d)] = String(d);
+    }
+  }
+  return map;
+}
+
+const INDIC_DIGIT_MAP = buildIndicDigitMap();
+
+function detectIndicDigitScript(cp: number): string | null {
+  for (const block of INDIC_DIGIT_BLOCKS) {
+    if (cp >= block.zero && cp <= block.zero + 9) {
+      return block.script;
+    }
+  }
+  return null;
+}
+
 /**
  * Bounded, documented confusable / digit-script folding table for inspection only.
- * Covers common Cyrillic/Greek Latin homoglyphs, Devanagari digits (Hinglish context),
+ * Covers common Cyrillic/Greek Latin homoglyphs, major Indic decimal digits (0–9 across
+ * Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam),
  * dash variants, and non-breaking/narrow whitespace characters.
  */
 export const CONFUSABLE_MAP: Readonly<Record<string, string>> = {
@@ -110,17 +144,8 @@ export const CONFUSABLE_MAP: Readonly<Record<string, string>> = {
   '\u03B1': 'a',
   '\u03B5': 'e',
   '\u03B9': 'i',
-  // Devanagari digits (०–९)
-  '\u0966': '0',
-  '\u0967': '1',
-  '\u0968': '2',
-  '\u0969': '3',
-  '\u096A': '4',
-  '\u096B': '5',
-  '\u096C': '6',
-  '\u096D': '7',
-  '\u096E': '8',
-  '\u096F': '9',
+  // Major Indic decimal digits (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam)
+  ...INDIC_DIGIT_MAP,
   // Unicode hyphen/dash variants
   '\u2010': '-',
   '\u2011': '-',
@@ -161,17 +186,8 @@ const BENIGN_TYPOGRAPHIC_KEYS = new Set<string>([
   '\u00A0',
   '\u2007',
   '\u202F',
-  // Native Devanagari digits (०–९) are legitimate script representations, NOT homoglyphs.
-  '\u0966',
-  '\u0967',
-  '\u0968',
-  '\u0969',
-  '\u096A',
-  '\u096B',
-  '\u096C',
-  '\u096D',
-  '\u096E',
-  '\u096F',
+  // Pure single-script Indic digits are legitimate script representations, NOT homoglyphs.
+  ...Object.keys(INDIC_DIGIT_MAP),
 ]);
 
 const EVASION_HOMOGLYPH_CODE_POINTS = new Set<number>(
@@ -286,8 +302,11 @@ export function analyzeSpanObfuscation(
       letterScripts.add('greek');
     } else if (cp >= 0x30 && cp <= 0x39) {
       digitScripts.add('ascii');
-    } else if (cp >= 0x0966 && cp <= 0x096f) {
-      digitScripts.add('devanagari');
+    } else {
+      const indicDigitScript = detectIndicDigitScript(cp);
+      if (indicDigitScript !== null) {
+        digitScripts.add(indicDigitScript);
+      }
     }
   }
 

@@ -98,6 +98,8 @@ export const envSchema = z.object({
   WORKER_LEDGER_PRIVATE_KEY_PEM: z.string().min(1).optional(),
   MIGRATION_DATABASE_URL: z.string().min(1).optional(),
   ADMIN_DATABASE_URL: z.string().min(1).optional(),
+  // Optional least-privilege `governance_admin` DB URL for PUT /v1/admin/* policy mutations.
+  GOVERNANCE_ADMIN_DATABASE_URL: z.string().min(1).optional(),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(120),

@@ -55,6 +55,42 @@ export const providerPolicySchema = z.strictObject({
 });
 export type ProviderPolicy = z.infer<typeof providerPolicySchema>;
 
+/**
+ * Admin request body for creating or replacing an application's provider policy.
+ * `tenantId` and `applicationId` are strictly derived from auth context and URL params.
+ */
+export const upsertProviderPolicyRequestSchema = z.strictObject({
+  allowedProviders: z.array(providerSlugSchema).max(32),
+  allowedFallbackProviders: z.array(providerSlugSchema).max(32),
+  policyVersion: z.string().trim().min(1).max(64),
+  enabled: z.boolean(),
+});
+export type UpsertProviderPolicyRequest = z.infer<typeof upsertProviderPolicyRequestSchema>;
+
+export const purposeSlugSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9][a-z0-9_.:-]{0,127}$/, {
+    error: 'Purpose identifier must be a lowercase slug using [a-z0-9_.:-].',
+  });
+export type PurposeSlug = z.infer<typeof purposeSlugSchema>;
+
+export const updateApplicationPurposesRequestSchema = z.strictObject({
+  allowedPurposes: z.array(purposeSlugSchema).max(64),
+});
+export type UpdateApplicationPurposesRequest = z.infer<
+  typeof updateApplicationPurposesRequestSchema
+>;
+
+export const applicationPurposesResponseSchema = z.strictObject({
+  tenantId: z.uuid(),
+  applicationId: z.uuid(),
+  allowedPurposes: z.array(purposeSlugSchema).max(64),
+  updatedAt: z.iso.datetime(),
+});
+export type ApplicationPurposesResponse = z.infer<typeof applicationPurposesResponseSchema>;
+
 export type ProviderAuthorizationDenyCode =
   | 'provider_policy_missing'
   | 'provider_policy_disabled'

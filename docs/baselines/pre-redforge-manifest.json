@@ -2,9 +2,9 @@
   "project": "VAJRA",
   "baselineName": "pre-redforge-hardening",
   "releaseTag": "pending-local-tag (suggested: v0.5.1-pre-redforge-hardening)",
-  "gitCommit": "da1f748c17b6680f7631eed26f67402101198aaf",
+  "gitCommit": "08dc090467c0e7d68c05fb6d17c8841a96859fc8",
   "gitNote": "HEAD already includes Phase 5 RedForge v1 (250e128); this manifest freezes the hardened baseline after provider allowlist governance (014), VAJRA_ENV test-mode guard, known-gaps registry, and authoritative Cortex path clarification.",
-  "createdAt": "2026-12-22T13:20:37.208Z",
+  "createdAt": "2026-12-22T16:25:26.981Z",
   "runtime": {
     "node": "v24.20.0",
     "packageManager": "npm 11.19.0"
@@ -223,8 +223,8 @@
   ],
   "knownGapsRegistry": {
     "path": "docs/security/known-gaps.json",
-    "sha256": "8fc540180f9f13a4a2033fb0a410ae66ee67f1a1cae248f63fa0f3bd0f42a5e4",
-    "bytes": 2899
+    "sha256": "d9010ad70d8e8c1ec07eddf53800e4aaaacb2a2a3f1442656b6d8a6ec2b3d673",
+    "bytes": 3076
   },
   "promptVersions": [
     {

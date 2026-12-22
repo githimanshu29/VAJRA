@@ -15,7 +15,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.5.0';
+export const PII_ENGINE_VERSION = '0.6.0';
 
 function stripAllowedSeparators(value: string): string {
   return value.replace(/[ \t\u00A0-]+/g, '');

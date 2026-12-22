@@ -27,6 +27,8 @@ describe('OpenAPI 3.1 contract (@vajra/api)', () => {
     expect(Object.keys(paths).sort()).toEqual([
       '/health/live',
       '/health/ready',
+      '/v1/admin/applications/{applicationId}/purposes',
+      '/v1/admin/provider-policies/{applicationId}',
       '/v1/approvals/{requestId}/decide',
       '/v1/approvals/{requestId}/preview',
       '/v1/audit-events',

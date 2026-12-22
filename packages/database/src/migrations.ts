@@ -28,6 +28,9 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigrationStep[] = [
   { name: '016_phase7_deletion_and_outbox.sql', role: 'migration_owner', optional: false },
   { name: '017_worker_ledger_append.sql', role: 'migration_owner', optional: false },
   { name: '018_consent_evidence_and_retention.sql', role: 'migration_owner', optional: false },
+  { name: '019_tighten_checkpoint_runtime.sql', role: 'admin', optional: false },
+  { name: '020_governance_admin_role.sql', role: 'admin', optional: false },
+  { name: '021_governance_admin_grants_and_rls.sql', role: 'migration_owner', optional: false },
 ] as const;
 
 export const PHASE1_SQL_FILES = DATABASE_MIGRATIONS.map((step) => step.name);
