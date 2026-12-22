@@ -26,6 +26,7 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigrationStep[] = [
   { name: '014_provider_policies.sql', role: 'migration_owner', optional: false },
   { name: '015_phase6_ledger_and_anchors.sql', role: 'migration_owner', optional: false },
   { name: '016_phase7_deletion_and_outbox.sql', role: 'migration_owner', optional: false },
+  { name: '017_worker_ledger_append.sql', role: 'migration_owner', optional: false },
 ] as const;
 
 export const PHASE1_SQL_FILES = DATABASE_MIGRATIONS.map((step) => step.name);
@@ -61,7 +62,8 @@ export async function readPhase1SqlFile(fileName: string): Promise<string> {
 }
 
 function sha256Hex(content: string): string {
-  return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+  // Normalize CRLF -> LF so Windows git checkouts match canonical LF migration checksums.
+  return crypto.createHash('sha256').update(content.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
 }
 
 export interface BootstrapDatabaseOptions {

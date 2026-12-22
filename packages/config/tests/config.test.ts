@@ -78,4 +78,20 @@ describe('@vajra/config', () => {
     expect(env.APPROVAL_PRIVATE_KEY_PEM).toBe('placeholder-pem');
     expect(env.APPROVAL_PUBLIC_KEYS_JSON).toBe('{"k1":"placeholder-pub"}');
   });
+
+  it('parses optional worker env vars with safe defaults', () => {
+    const defaults = loadEnv({});
+    expect(defaults.WORKER_DATABASE_URL).toBeUndefined();
+    expect(defaults.WORKER_TENANT_IDS).toBeUndefined();
+    expect(defaults.WORKER_OUTBOX_POLL_INTERVAL_MS).toBe(2_000);
+
+    const custom = loadEnv({
+      WORKER_DATABASE_URL: 'postgresql://worker_runtime:placeholder@localhost:5432/vajra',
+      WORKER_TENANT_IDS: 'e58e6236-5ce8-41d0-b220-c7ade49985c8',
+      WORKER_OUTBOX_POLL_INTERVAL_MS: '500',
+    });
+    expect(custom.WORKER_DATABASE_URL).toContain('worker_runtime');
+    expect(custom.WORKER_TENANT_IDS).toBe('e58e6236-5ce8-41d0-b220-c7ade49985c8');
+    expect(custom.WORKER_OUTBOX_POLL_INTERVAL_MS).toBe(500);
+  });
 });

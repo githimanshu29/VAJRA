@@ -140,6 +140,24 @@ describe('Phase 6 Ledger PostgreSQL FORCE RLS, concurrency, and tamper detection
       anchorSink: sink,
     });
 
+    // 2b. worker_runtime may append ONLY actor_type='worker' events (never forge api_key/member, never UPDATE/DELETE).
+    await expect(
+      workerLedger.appendEvent({
+        tenantId: TENANT_A,
+        correlationId: 'corr-worker-forged',
+        eventType: 'request.completed',
+        outcome: 'ok',
+        actorType: 'api_key',
+      }),
+    ).rejects.toMatchObject({ code: '42501' });
+    await workerLedger.appendEvent({
+      tenantId: TENANT_A,
+      correlationId: 'corr-worker-ok',
+      eventType: 'deletion.completed',
+      outcome: 'completed',
+      actorType: 'worker',
+    });
+
     await expect(
       withTenantTransaction(appPool, TENANT_A, ({ client }) =>
         client.query("UPDATE public.ledger_events SET outcome = 'tampered' WHERE seq_num = 1;"),
@@ -168,7 +186,7 @@ describe('Phase 6 Ledger PostgreSQL FORCE RLS, concurrency, and tamper detection
       anchorSink: sink,
     });
     expect(verifiedOk.intact).toBe(true);
-    expect(verifiedOk.verifiedEventCount).toBe(6);
+    expect(verifiedOk.verifiedEventCount).toBe(7);
     expect(verifiedOk.verifiedAnchorCount).toBe(1);
 
     // 3. Simulate privileged DB admin tampering with row seq_num = 3.
