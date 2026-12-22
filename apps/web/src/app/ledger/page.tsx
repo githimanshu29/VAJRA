@@ -106,13 +106,14 @@ export default function LedgerPage() {
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         const bar = spineRef.current?.querySelector('.ledger-verify-beam');
-        if (!bar) return;
-        const containerHeight = spineRef.current?.clientHeight ?? 240;
+        const tbody = spineRef.current?.querySelector('tbody');
+        if (!bar || !tbody) return;
+        const tbodyHeight = tbody.getBoundingClientRect().height;
         gsap.fromTo(
           bar,
           { y: 0, autoAlpha: 1 },
           {
-            y: Math.max(40, containerHeight - 2),
+            y: Math.max(24, tbodyHeight - 2),
             duration: 0.72,
             ease: 'power2.out',
             onComplete: () => {
@@ -253,18 +254,12 @@ export default function LedgerPage() {
 
       {activeTab === 'ledger' ? (
         <div ref={spineRef} className="relative border border-rule bg-sheet">
-          {/* Continuous vertical spine line */}
           <div
             aria-hidden="true"
-            className={`absolute bottom-0 left-[22px] top-0 w-[2px] transition-colors duration-300 ${spineColor}`}
-          />
-          <div
-            aria-hidden="true"
-            className={`ledger-verify-beam pointer-events-none absolute left-[10px] top-0 h-[2px] w-[26px] opacity-0 ${
+            className={`ledger-verify-beam pointer-events-none absolute left-[10px] top-[38px] z-20 h-[2px] w-[26px] opacity-0 ${
               verifyResult?.intact === false ? 'bg-oxblood' : 'bg-malachite'
             }`}
           />
-
           <div className="overflow-x-auto">
             <table className="w-full min-w-[780px] border-collapse text-left text-sm">
               <thead>
@@ -278,7 +273,7 @@ export default function LedgerPage() {
                   <th className="px-3 py-2.5 text-right">Occurred</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="relative">
                 {ledgerQuery.isError ? (
                   <tr>
                     <td colSpan={7} className="px-14 py-8 text-sm text-oxblood">
@@ -296,8 +291,10 @@ export default function LedgerPage() {
                     </td>
                   </tr>
                 ) : (
-                  events.map((ev) => {
+                  events.map((ev, rowIdx) => {
                     const isViolation = violatedSeq !== null && ev.seqNum === violatedSeq;
+                    const isFirst = rowIdx === 0;
+                    const isLast = rowIdx === events.length - 1;
                     return (
                       <tr
                         key={ev.id}
@@ -308,7 +305,19 @@ export default function LedgerPage() {
                           isViolation ? 'bg-oxblood-soft/60' : ''
                         }`}
                       >
-                        <td className="relative px-2 py-3">
+                        <td className="relative w-[46px] px-2 py-3">
+                          {events.length > 1 ? (
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute left-1/2 w-[2px] -translate-x-1/2 transition-colors duration-300 ${spineColor} ${
+                                isFirst
+                                  ? 'bottom-0 top-1/2'
+                                  : isLast
+                                    ? 'bottom-1/2 top-0'
+                                    : 'bottom-0 top-0'
+                              }`}
+                            />
+                          ) : null}
                           <span
                             aria-hidden="true"
                             className={`relative z-10 mx-auto block h-2.5 w-2.5 rounded-full border-2 border-sheet ${

@@ -114,7 +114,7 @@ export default function ProvidersPage() {
               return (
                 <div
                   key={p.id}
-                  className="grid grid-cols-1 items-center gap-3 px-4 py-4 sm:grid-cols-[140px_1fr_140px_140px]"
+                  className="grid grid-cols-1 items-center gap-3 px-4 py-4 sm:grid-cols-[120px_1fr_130px_168px]"
                 >
                   <div className="font-semibold tracking-[0.03em] text-ink">
                     {p.id.toUpperCase()}
@@ -125,7 +125,7 @@ export default function ProvidersPage() {
                   <div>
                     <Stamp tone={providerStatusTone(p.status)}>{p.status.toUpperCase()}</Stamp>
                   </div>
-                  <div className="text-right font-mono text-xs text-ink-secondary tabular-nums">
+                  <div className="whitespace-nowrap text-right font-mono text-xs text-ink-secondary tabular-nums">
                     {cd !== null
                       ? `cooldown ${String(cd)}s`
                       : p.configured

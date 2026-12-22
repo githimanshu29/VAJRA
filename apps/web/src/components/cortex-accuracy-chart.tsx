@@ -23,7 +23,7 @@ const BAR_COLORS = ['var(--seal-cobalt)', 'var(--seal-ochre)', 'var(--ink-second
  */
 export function CortexAccuracyChart({ arms }: CortexAccuracyChartProps) {
   const data = arms.map((arm, idx) => ({
-    name: arm.arm,
+    name: arm.arm.replace(/\s*\(Arm\s+[A-C]\)$/, ''),
     accuracyPct: arm.accuracyPct,
     tokens: arm.tokens,
     p95Ms: arm.p95Ms,
@@ -33,7 +33,7 @@ export function CortexAccuracyChart({ arms }: CortexAccuracyChartProps) {
   return (
     <div className="h-[220px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 8, right: 48, bottom: 8, left: 16 }}>
+        <BarChart data={data} layout="vertical" margin={{ top: 8, right: 44, bottom: 8, left: 4 }}>
           <CartesianGrid stroke="var(--rule-hairline)" strokeDasharray="3 3" horizontal={false} />
           <XAxis
             type="number"
@@ -46,7 +46,7 @@ export function CortexAccuracyChart({ arms }: CortexAccuracyChartProps) {
           <YAxis
             type="category"
             dataKey="name"
-            width={158}
+            width={108}
             tick={{ fill: 'var(--ink-primary)', fontSize: 12 }}
             axisLine={false}
             tickLine={false}
