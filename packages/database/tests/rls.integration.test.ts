@@ -480,7 +480,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(17);
+    expect(secondRun.skipped).toHaveLength(19);
 
     await expect(
       bootstrapDatabase({

@@ -149,7 +149,7 @@ describe('Phase 6 Ledger PostgreSQL FORCE RLS, concurrency, and tamper detection
         outcome: 'ok',
         actorType: 'api_key',
       }),
-    ).rejects.toMatchObject({ code: '42501' });
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
     await workerLedger.appendEvent({
       tenantId: TENANT_A,
       correlationId: 'corr-worker-ok',

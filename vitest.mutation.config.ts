@@ -15,6 +15,8 @@ export default defineConfig({
       '@vajra/warden': path.resolve(rootDir, 'packages/warden/src/index.ts'),
       '@vajra/lexicon': path.resolve(rootDir, 'packages/lexicon/src/index.ts'),
       '@vajra/cortex': path.resolve(rootDir, 'packages/cortex/src/index.ts'),
+      '@vajra/ledger': path.resolve(rootDir, 'packages/ledger/src/index.ts'),
+      '@vajra/worker': path.resolve(rootDir, 'apps/worker/src/index.ts'),
       '@vajra/testkit': path.resolve(rootDir, 'packages/testkit/src/index.ts'),
       '@vajra/api': path.resolve(rootDir, 'apps/api/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
@@ -34,6 +36,9 @@ export default defineConfig({
       'packages/vault/tests/**/*.test.ts',
       'packages/auth/tests/approval-token.test.ts',
       'packages/cortex/tests/**/*.test.ts',
+      'packages/ledger/tests/**/*.test.ts',
+      'packages/shared-types/tests/**/*.test.ts',
+      'apps/worker/tests/**/*.test.ts',
       'packages/shieldbench/tests/ec-0002.test.ts',
     ],
     exclude: [

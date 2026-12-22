@@ -6,7 +6,15 @@ import {
   createPostgresDeletionRepository,
   DELETION_OUTBOX_JOB_TYPE,
 } from '@vajra/database';
-import { createPostgresLedgerRepository } from '@vajra/ledger';
+import {
+  assertProductionAnchorSink,
+  createLedgerRootSigner,
+  createLocalFileWormAnchorSink,
+  createPostgresLedgerRepository,
+  runTenantAnchorCycle,
+  type ExternalAnchorSink,
+  type LedgerRootSigner,
+} from '@vajra/ledger';
 import { executeDeletionSaga } from './deletion-saga.js';
 import { drainTenantOutboxBatch } from './outbox-relay.js';
 import { createPgBossDeletionQueue, type DeletionQueuePayload } from './pg-boss-queue.js';
@@ -95,10 +103,28 @@ await queueHandle.boss.work<DeletionQueuePayload>(DELETION_OUTBOX_JOB_TYPE, asyn
   }
 });
 
+let anchorSigner: LedgerRootSigner | undefined;
+let anchorSink: ExternalAnchorSink | undefined;
+if (
+  env.WORKER_ANCHOR_DIR !== undefined &&
+  env.WORKER_LEDGER_SIGNING_KEY_ID !== undefined &&
+  env.WORKER_LEDGER_PRIVATE_KEY_PEM !== undefined
+) {
+  anchorSigner = createLedgerRootSigner({
+    keyId: env.WORKER_LEDGER_SIGNING_KEY_ID,
+    privateKeyPem: env.WORKER_LEDGER_PRIVATE_KEY_PEM.replace(/\\n/g, '\n'),
+  });
+  anchorSink = createLocalFileWormAnchorSink({ directory: env.WORKER_ANCHOR_DIR });
+  // Fail closed immediately if a dev-only local filesystem sink is configured in staging/prod.
+  assertProductionAnchorSink(anchorSink, env.VAJRA_ENV ?? env.NODE_ENV);
+}
+
 let stopping = false;
 const isStopping = (): boolean => stopping;
 let activeDrain: Promise<void> | null = null;
+let activeAnchor: Promise<void> | null = null;
 let pollTimer: NodeJS.Timeout | undefined;
+let anchorTimer: NodeJS.Timeout | undefined;
 
 const pollOnce = (): void => {
   if (isStopping() || activeDrain !== null || tenantIds.length === 0) {
@@ -139,9 +165,55 @@ const pollOnce = (): void => {
   });
 };
 
+const anchorOnce = (): void => {
+  if (
+    isStopping() ||
+    activeAnchor !== null ||
+    tenantIds.length === 0 ||
+    anchorSigner === undefined ||
+    anchorSink === undefined
+  ) {
+    return;
+  }
+  const signer = anchorSigner;
+  const sink = anchorSink;
+  activeAnchor = (async () => {
+    for (const tenantId of tenantIds) {
+      if (isStopping()) break;
+      const cycle = await runTenantAnchorCycle({
+        tenantId,
+        readRepository: ledgerRepository,
+        writeRepository: ledgerRepository,
+        signer,
+        anchorSink: sink,
+        vajraEnv: env.VAJRA_ENV ?? env.NODE_ENV,
+      });
+      if (cycle.status === 'anchored') {
+        logger.info(
+          {
+            tenantId,
+            fromSeq: cycle.anchoredFromSeq,
+            toSeq: cycle.anchoredToSeq,
+            lagEvents: cycle.lagEvents,
+          },
+          'ledger_anchor_cycle_completed',
+        );
+      } else if (cycle.status === 'failed') {
+        logger.error({ tenantId, errorCode: cycle.errorCode }, 'ledger_anchor_cycle_failed');
+      }
+    }
+  })().finally(() => {
+    activeAnchor = null;
+  });
+};
+
 if (tenantIds.length > 0) {
   pollOnce();
   pollTimer = setInterval(pollOnce, env.WORKER_OUTBOX_POLL_INTERVAL_MS);
+  if (anchorSigner !== undefined && anchorSink !== undefined) {
+    anchorOnce();
+    anchorTimer = setInterval(anchorOnce, env.WORKER_ANCHOR_INTERVAL_MS);
+  }
 } else {
   logger.warn(
     'WORKER_TENANT_IDS is unset; outbox polling relay is disabled (listening on pg-boss queue only).',
@@ -156,6 +228,10 @@ logger.info(
     outboxRelayEnabled: tenantIds.length > 0,
     outboxTenantCount: tenantIds.length,
     outboxPollIntervalMs: env.WORKER_OUTBOX_POLL_INTERVAL_MS,
+    anchorSchedulerEnabled:
+      anchorSigner !== undefined && anchorSink !== undefined && tenantIds.length > 0,
+    anchorIntervalMs: env.WORKER_ANCHOR_INTERVAL_MS,
+    anchorSinkId: anchorSink?.sinkId ?? null,
   },
   'vajra_worker_started',
 );
@@ -166,8 +242,11 @@ const shutdown = (signal: string): void => {
   if (pollTimer !== undefined) {
     clearInterval(pollTimer);
   }
+  if (anchorTimer !== undefined) {
+    clearInterval(anchorTimer);
+  }
   logger.info({ signal }, 'vajra_worker_shutting_down');
-  (activeDrain ?? Promise.resolve())
+  Promise.all([activeDrain ?? Promise.resolve(), activeAnchor ?? Promise.resolve()])
     .then(() => Promise.all([queueHandle.stop(), pool.end()]))
     .then(
       () => {

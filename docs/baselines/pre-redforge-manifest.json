@@ -2,17 +2,17 @@
   "project": "VAJRA",
   "baselineName": "pre-redforge-hardening",
   "releaseTag": "pending-local-tag (suggested: v0.5.1-pre-redforge-hardening)",
-  "gitCommit": "250e128c40172f57ca25676ff51a51b7fe9c23c7",
+  "gitCommit": "da1f748c17b6680f7631eed26f67402101198aaf",
   "gitNote": "HEAD already includes Phase 5 RedForge v1 (250e128); this manifest freezes the hardened baseline after provider allowlist governance (014), VAJRA_ENV test-mode guard, known-gaps registry, and authoritative Cortex path clarification.",
-  "createdAt": "2026-12-21T22:10:54.433Z",
+  "createdAt": "2026-12-22T13:20:37.208Z",
   "runtime": {
     "node": "v24.20.0",
     "packageManager": "npm 11.19.0"
   },
   "dependencyLockfile": {
     "path": "package-lock.json",
-    "sha256": "d4fcfa45d41ed5c8d4b75fa8eb2e64b61538355845d2f213653914ed6b997b36",
-    "bytes": 368955
+    "sha256": "9eb80166ccf5d7ab0007aacc4aeca6e4b6226bd834b9b0e1ab2539174ebf7d56",
+    "bytes": 459006
   },
   "hashingProcedure": "Exact byte SHA-256 per file; directory canonical hash is SHA-256 over JSON.stringify(sortedEntries.map(({path, sha256}) => ({path, sha256}))).",
   "datasets": [
@@ -158,7 +158,7 @@
       "bytes": 587
     }
   ],
-  "evalCardsCanonicalSha256": "c0d91fa06be2af70e1d3b282af6573871ab9c8d1a456755d4f4569d332edbc6d",
+  "evalCardsCanonicalSha256": "0b89517b01c318fafd80840f50b32b61829ea53558e2248ed291d43a7a4676d2",
   "evalCards": [
     {
       "path": "docs/eval-cards/EC-0001-blocked-request-no-egress.md",
@@ -206,6 +206,16 @@
       "bytes": 2942
     },
     {
+      "path": "docs/eval-cards/EC-0010-ledger-tamper-and-telemetry-scrub.md",
+      "sha256": "5887babfb579ca56dab9bfc5fdf3fc70cd1ca8dae7b9539f748a8d701a7fce8c",
+      "bytes": 1843
+    },
+    {
+      "path": "docs/eval-cards/EC-0011-deletion-saga-and-sdk.md",
+      "sha256": "b50e04ad89c4f405981d6611b11e8b8337f8ce1a1209276e10f752371de8c4d8",
+      "bytes": 1623
+    },
+    {
       "path": "docs/eval-cards/TEMPLATE.md",
       "sha256": "c4e9bca0aa32b4d8d29e73b4f470ea6cc691f323696f1739a3383bd33c5700af",
       "bytes": 1309
@@ -213,8 +223,8 @@
   ],
   "knownGapsRegistry": {
     "path": "docs/security/known-gaps.json",
-    "sha256": "233f4fcfc4fe59cf5dfd8106e4e0bcd3de19429a08a1e93b389441e21060d286",
-    "bytes": 2746
+    "sha256": "8fc540180f9f13a4a2033fb0a410ae66ee67f1a1cae248f63fa0f3bd0f42a5e4",
+    "bytes": 2899
   },
   "promptVersions": [
     {

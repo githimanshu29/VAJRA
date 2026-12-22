@@ -47,6 +47,12 @@ export async function withTenantTransaction<T>(
   const validTenantId = assertValidTenantId(tenantId);
   const client = await pool.connect();
   let destroyConnection = false;
+  // Prevent socket resets (e.g. DB failover / Toxiproxy reset_peer) on a checked-out
+  // client from crashing the process via Node's unhandled EventEmitter 'error' event.
+  const onClientError = (): void => {
+    destroyConnection = true;
+  };
+  client.on('error', onClientError);
 
   try {
     await client.query('BEGIN');
@@ -64,6 +70,7 @@ export async function withTenantTransaction<T>(
     }
     throw err;
   } finally {
+    client.removeListener('error', onClientError);
     client.release(destroyConnection);
   }
 }
@@ -80,6 +87,10 @@ export async function withClearedTenantTransaction<T>(
 ): Promise<T> {
   const client = await pool.connect();
   let destroyConnection = false;
+  const onClientError = (): void => {
+    destroyConnection = true;
+  };
+  client.on('error', onClientError);
 
   try {
     await client.query('BEGIN');
@@ -96,6 +107,7 @@ export async function withClearedTenantTransaction<T>(
     }
     throw err;
   } finally {
+    client.removeListener('error', onClientError);
     client.release(destroyConnection);
   }
 }

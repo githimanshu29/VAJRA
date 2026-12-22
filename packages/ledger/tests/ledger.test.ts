@@ -172,4 +172,98 @@ describe('@vajra/ledger hash-chain, Merkle tree, Ed25519 signing, and tamper det
     expect(t5.intact).toBe(false);
     expect(t5.firstViolation?.code).toBe('external_anchor_missing');
   });
+
+  it('rejects malformed hashes, empty/odd Merkle inputs, and invalid signer/verifier parameters', () => {
+    const edPair = crypto.generateKeyPairSync('ed25519');
+    const privPem = edPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const pubPem = edPair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+
+    const base = {
+      id: '11111111-2222-4333-8444-555555555555',
+      tenantId: TENANT_A,
+      seqNum: 1,
+      occurredAt: '2026-12-22T00:00:00.000Z',
+      requestId: REQ_1,
+      correlationId: 'corr-1',
+      traceId: 'a'.repeat(32),
+      eventType: 'request.completed',
+      outcome: 'ok',
+      actorType: 'api_key' as const,
+      actorId: null,
+      policyVersion: 'v1',
+      detectorVersion: null,
+      routerVersion: null,
+      agentVersion: null,
+      prevHash: GENESIS_PREV_HASH,
+      signingKeyId: null,
+    };
+
+    expect(() => computeLedgerEventHash({ ...base, prevHash: 'NOT-HEX', metadata: {} })).toThrow(
+      /prevHash must be a 64-char/,
+    );
+
+    // Arrays, Date instances, and undefined properties canonicalize identically across key orders.
+    const when = new Date('2026-12-22T01:02:03.000Z');
+    const hA = computeLedgerEventHash({
+      ...base,
+      metadata: { list: [when, { z: 1, a: 2 }], omitted: undefined },
+    });
+    const hB = computeLedgerEventHash({
+      ...base,
+      metadata: { list: [when.toISOString(), { a: 2, z: 1 }] },
+    });
+    expect(hA).toBe(hB);
+
+    // Merkle edge cases: empty, invalid hex, exact domain-separated 1/2/3-leaf trees.
+    const leafHash = (hex: string) =>
+      crypto
+        .createHash('sha256')
+        .update(Buffer.from([0x00]))
+        .update(Buffer.from(hex, 'hex'))
+        .digest('hex');
+    const nodeHash = (leftHex: string, rightHex: string) =>
+      crypto
+        .createHash('sha256')
+        .update(Buffer.from([0x01]))
+        .update(Buffer.from(leftHex, 'hex'))
+        .update(Buffer.from(rightHex, 'hex'))
+        .digest('hex');
+    const aHex = 'a'.repeat(64);
+    const bHex = 'b'.repeat(64);
+    expect(() => computeMerkleRoot([])).toThrow(/empty event list/);
+    expect(() => computeMerkleRoot(['xyz'])).toThrow(/64-char lowercase hex/);
+    expect(computeMerkleRoot([hA])).toBe(leafHash(hA));
+    expect(computeMerkleRoot([hA, aHex])).toBe(nodeHash(leafHash(hA), leafHash(aHex)));
+    const r3 = computeMerkleRoot([hA, aHex, bHex]);
+    const r4Dup = computeMerkleRoot([hA, aHex, bHex, bHex]);
+    expect(r3).toBe(
+      nodeHash(nodeHash(leafHash(hA), leafHash(aHex)), nodeHash(leafHash(bHex), leafHash(bHex))),
+    );
+    expect(r3).toBe(r4Dup);
+
+    // Signer & verifier edge cases.
+    expect(() => createLedgerRootSigner({ keyId: '   ', privateKeyPem: privPem })).toThrow(
+      /keyId must be non-empty/,
+    );
+    const signer = createLedgerRootSigner({ keyId: 'k1', privateKeyPem: privPem });
+    const payload = {
+      tenantId: TENANT_A,
+      fromSeq: 1,
+      toSeq: 1,
+      eventCount: 1,
+      merkleRoot: r3,
+      lastEventHash: hA,
+      signingKeyId: 'k1',
+    };
+    expect(() => signer.sign({ ...payload, signingKeyId: 'wrong' })).toThrow(
+      /does not match active signer/,
+    );
+    const sig = signer.sign(payload);
+    const verifier = createLedgerRootVerifier({ publicKeysByKeyId: { k1: pubPem } });
+    expect(verifier.hasKey('k1')).toBe(true);
+    expect(verifier.hasKey('missing')).toBe(false);
+    expect(verifier.verify(payload, sig)).toBe(true);
+    expect(verifier.verify({ ...payload, signingKeyId: 'missing' }, sig)).toBe(false);
+    expect(verifier.verify(payload, 'invalid-short-sig')).toBe(false);
+  });
 });

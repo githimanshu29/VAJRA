@@ -1,11 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProvidersListResponse } from '@vajra/shared-types';
 import {
   BarChart3,
   BookOpenCheck,
   Eraser,
+  LogOut,
   Menu,
   Moon,
   Server,
@@ -15,11 +16,21 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { HealthStatusPayload } from '@/lib/ui-types';
 import { useTheme } from './providers';
 import { VajraSeal } from './vajra-seal';
+
+interface SessionMeResponse {
+  readonly user: {
+    readonly id: string;
+    readonly email: string;
+    readonly tenantId: string;
+    readonly role: 'viewer' | 'reviewer' | 'admin';
+    readonly expiresAt: string;
+  };
+}
 
 const NAV_ITEMS = [
   { href: '/desk', label: 'Desk', icon: SlidersHorizontal },
@@ -40,9 +51,37 @@ function formatCooldown(cooldownUntil: string | null, nowMs: number): string | n
 
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const isLoginPage = pathname === '/login';
+
+  const meQuery = useQuery<SessionMeResponse | null>({
+    queryKey: ['vajra-auth-me'],
+    queryFn: async () => {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (res.status === 401) {
+        return null;
+      }
+      if (!res.ok) {
+        throw new Error('auth_unavailable');
+      }
+      return (await res.json()) as SessionMeResponse;
+    },
+    enabled: !isLoginPage,
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (!isLoginPage && meQuery.isFetched && meQuery.data === null) {
+      router.replace('/login');
+    }
+  }, [isLoginPage, meQuery.isFetched, meQuery.data, router]);
+
+  const isAuthenticated = Boolean(meQuery.data?.user);
 
   const healthQuery = useQuery<HealthStatusPayload>({
     queryKey: ['vajra-health'],
@@ -57,14 +96,28 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     queryKey: ['vajra-providers'],
     queryFn: async () => {
       const res = await fetch('/api/vajra/providers', { cache: 'no-store' });
+      if (res.status === 401) {
+        router.replace('/login');
+        throw new Error('unauthenticated');
+      }
       if (!res.ok) {
         throw new Error('providers_unavailable');
       }
       return (await res.json()) as ProvidersListResponse;
     },
+    enabled: !isLoginPage && isAuthenticated,
     refetchInterval: 15_000,
     retry: false,
   });
+
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      queryClient.clear();
+      router.replace('/login');
+    }
+  };
 
   const hasCooldown = (providersQuery.data?.providers ?? []).some((p) => p.status === 'cooldown');
 
@@ -170,6 +223,26 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <span>Env</span>
           <span className="font-mono text-ink">{health?.envLabel ?? 'DEV'}</span>
         </div>
+        {meQuery.data?.user ? (
+          <div className="mt-2 border-t border-rule pt-2">
+            <p className="truncate font-mono text-[11px] text-ink" title={meQuery.data.user.email}>
+              {meQuery.data.user.email}
+            </p>
+            <div className="mt-1 flex items-center justify-between">
+              <span className="uppercase tracking-[0.06em] text-[10px] text-ink-tertiary">
+                {meQuery.data.user.role}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-rule bg-sheet px-2 py-0.5 text-[11px] font-medium text-ink hover:border-rule-strong"
+              >
+                <LogOut className="h-3 w-3" strokeWidth={1.5} />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
         <button
           type="button"
           onClick={toggleTheme}
@@ -185,6 +258,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       </div>
     </div>
   );
+
+  if (isLoginPage) {
+    return (
+      <div className="min-h-screen w-full bg-paper text-ink">
+        <main className="mx-auto max-w-[1160px] px-4 py-8">{children}</main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen w-full bg-paper text-ink">

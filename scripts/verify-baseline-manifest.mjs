@@ -13,11 +13,13 @@ function sha256Buffer(buf) {
 
 function hashFile(relPath) {
   const abs = path.join(REPO_ROOT, relPath);
-  const bytes = fs.readFileSync(abs);
+  const raw = fs.readFileSync(abs, 'utf8');
+  // Normalize CRLF -> LF so Windows checkouts match canonical LF hashes in CI/Linux.
+  const normalized = Buffer.from(raw.replace(/\r\n/g, '\n'), 'utf8');
   return {
     path: relPath.replace(/\\/g, '/'),
-    sha256: sha256Buffer(bytes),
-    bytes: bytes.length,
+    sha256: sha256Buffer(normalized),
+    bytes: normalized.length,
   };
 }
 
