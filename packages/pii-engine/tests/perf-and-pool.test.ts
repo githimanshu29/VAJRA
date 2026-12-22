@@ -134,4 +134,20 @@ describe('Task 2: PII performance, linear-time safety, size cap, and worker pool
       await pool.close();
     }
   });
+
+  it('separates cold-start worker spawn timeout from per-task execution timeout', async () => {
+    const pool = new PiiInspectionPool({
+      size: 1,
+      maxQueueSize: 4,
+      taskTimeoutMs: 50,
+      startupTimeoutMs: 5_000,
+    });
+    try {
+      const messages = [{ role: 'user' as const, content: 'मेरा नंबर ९८७६५४३२१० है' }];
+      const out = await pool.inspectMessages(messages);
+      expect(out).toEqual(inspectChatMessages(messages));
+    } finally {
+      await pool.close();
+    }
+  });
 });

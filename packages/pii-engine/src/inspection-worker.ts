@@ -24,6 +24,9 @@ type WorkerRequest =
 
 type WorkerResponse =
   | {
+      readonly kind: 'ready';
+    }
+  | {
       readonly id: number;
       readonly ok: true;
       readonly result: PiiInspectionResult | MessageInspectionResult[];
@@ -73,3 +76,5 @@ port.on('message', (req: WorkerRequest) => {
   }
   port.postMessage(response);
 });
+
+port.postMessage({ kind: 'ready' });

@@ -1316,6 +1316,26 @@ export function createApp(options: CreateAppOptions): Express {
         decision.decision === 'REQUIRE_HUMAN_APPROVAL' &&
         !decision.ruleIds.every((ruleId) => verifiedApproval.approvedRuleIds.includes(ruleId))
       ) {
+        if (auth !== undefined && approvals?.repository.isApprovalGrantConsumable !== undefined) {
+          const stillConsumable = await approvals.repository.isApprovalGrantConsumable({
+            tenantId: auth.tenantId,
+            approvalId: verifiedApproval.approvalId,
+            nonceHash: hashApprovalNonce(verifiedApproval.nonce),
+          });
+          if (!stillConsumable) {
+            await safeRecordDecision('failed', 409, true);
+            res.status(409).json({
+              error: {
+                code: 'approval_token_replayed',
+                type: 'conflict_error',
+                message: 'Approval token has already been used, expired, or revoked.',
+                requestId,
+                decisionId: decision.decisionId,
+              },
+            } satisfies ApiErrorResponse);
+            return;
+          }
+        }
         await safeRecordDecision('failed', 409, true);
         res.status(409).json({
           error: {

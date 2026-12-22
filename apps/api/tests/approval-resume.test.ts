@@ -11,6 +11,7 @@ import {
   type ApiKeyLookupRepository,
 } from '@vajra/auth';
 import { createLogger } from '@vajra/config';
+import { createDeterministicCortexAdapter, type CortexModelAdapter } from '@vajra/cortex';
 import {
   computeRequestFingerprint,
   createInMemoryProviderPolicyRepository,
@@ -49,7 +50,10 @@ describe('ADR-0006 signed one-time approval-resume API (Slice 4C)', () => {
     hashes = { hChat, hApp, hB };
   });
 
-  function makeHarness(overrides?: { allowedPurposes?: string[] }) {
+  function makeHarness(overrides?: {
+    allowedPurposes?: string[];
+    cortexAdapter?: CortexModelAdapter;
+  }) {
     const allowedPurposes = overrides?.allowedPurposes ?? ['kyc_support'];
     const authMap = new Map<string, ApiKeyLookupRecord>([
       [
@@ -232,6 +236,16 @@ describe('ADR-0006 signed one-time approval-resume API (Slice 4C)', () => {
         grants.set(input.id, rec);
         return Promise.resolve(rec);
       },
+      isApprovalGrantConsumable: (input) => {
+        const g = grants.get(input.approvalId);
+        return Promise.resolve(
+          g !== undefined &&
+            g.tenantId === input.tenantId &&
+            g.nonceHash === input.nonceHash &&
+            g.state === 'issued' &&
+            g.expiresAt.getTime() > (input.now ?? new Date()).getTime(),
+        );
+      },
       consumeApprovalGrantAtomic: (input) => {
         const g = grants.get(input.approvalId);
         if (
@@ -289,6 +303,9 @@ describe('ADR-0006 signed one-time approval-resume API (Slice 4C)', () => {
       auth: { repository: authRepo },
       repository: sentinelRepo,
       approvals: { repository: approvalRepo, signer, verifier },
+      ...(overrides?.cortexAdapter !== undefined
+        ? { cortex: { adapter: overrides.cortexAdapter } }
+        : {}),
       rateLimitMaxRequests: 1000,
     });
 
@@ -445,6 +462,81 @@ describe('ADR-0006 signed one-time approval-resume API (Slice 4C)', () => {
       .send(body);
     expect(afterPurposeRevoke.status).toBe(403);
     expect(afterPurposeRevoke.body.error.code).toBe('unregistered_purpose');
+    expect(mockProvider.getCallCount()).toBe(1);
+  });
+
+  it('returns approval_token_replayed for spent tokens even when Cortex fails closed, without burning unspent tokens', async () => {
+    let failCortex = false;
+    const baseAdapter = createDeterministicCortexAdapter();
+    const flakyAdapter: CortexModelAdapter = {
+      adapterId: 'flaky-cortex',
+      adapterVersion: '1.0.0',
+      runClassifier: (input) =>
+        failCortex ? Promise.reject(new Error('transient_429')) : baseAdapter.runClassifier(input),
+      runPolicyAnalyst: (input) =>
+        failCortex
+          ? Promise.reject(new Error('transient_429'))
+          : baseAdapter.runPolicyAnalyst(input),
+      runRiskAssessor: (input) =>
+        failCortex
+          ? Promise.reject(new Error('transient_429'))
+          : baseAdapter.runRiskAssessor(input),
+      runRemediation: (input) =>
+        failCortex ? Promise.reject(new Error('transient_429')) : baseAdapter.runRemediation(input),
+    };
+
+    const { app, mockProvider } = makeHarness({ cortexAdapter: flakyAdapter });
+    const rawObfPan = Array.from('ABCPZ1234K').join('\u200B');
+    const body = {
+      model: 'synthetic-eval-model-v1',
+      messages: [{ role: 'user', content: `Verify ${rawObfPan} please.` }],
+      metadata: { purpose: 'kyc_support' },
+    };
+
+    const pending = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyChat.plaintextKey}`)
+      .send(body);
+    expect(pending.status).toBe(202);
+    const reqId = pending.headers['x-vajra-request-id'] as string;
+
+    const decided = await request(app)
+      .post(`/v1/approvals/${reqId}/decide`)
+      .set('authorization', `Bearer ${keyApprover.plaintextKey}`)
+      .send({ decision: 'approve', ttlSeconds: 300 });
+    expect(decided.status).toBe(200);
+    const token = decided.body.approvalToken as string;
+
+    // 1. Fresh unspent token during transient Cortex failure -> 409 approval_insufficient (NOT burned!).
+    failCortex = true;
+    const transientRes = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyChat.plaintextKey}`)
+      .set('x-vajra-approval-token', token)
+      .send(body);
+    expect(transientRes.status).toBe(409);
+    expect(transientRes.body.error.code).toBe('approval_insufficient');
+    expect(mockProvider.getCallCount()).toBe(0);
+
+    // 2. Cortex recovers -> same unspent token succeeds once (200, redacted).
+    failCortex = false;
+    const okRes = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyChat.plaintextKey}`)
+      .set('x-vajra-approval-token', token)
+      .send(body);
+    expect(okRes.status).toBe(200);
+    expect(mockProvider.getCallCount()).toBe(1);
+
+    // 3. Spent token during another transient Cortex failure -> 409 approval_token_replayed!
+    failCortex = true;
+    const replayDuringOutage = await request(app)
+      .post('/v1/chat/completions')
+      .set('authorization', `Bearer ${keyChat.plaintextKey}`)
+      .set('x-vajra-approval-token', token)
+      .send(body);
+    expect(replayDuringOutage.status).toBe(409);
+    expect(replayDuringOutage.body.error.code).toBe('approval_token_replayed');
     expect(mockProvider.getCallCount()).toBe(1);
   });
 });

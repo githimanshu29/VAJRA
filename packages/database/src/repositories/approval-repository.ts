@@ -93,6 +93,12 @@ export interface ApprovalRepository {
     requestId: string,
   ): Promise<PendingApprovalPreviewData | null>;
   createApprovalGrant(input: CreateApprovalGrantInput): Promise<ApprovalGrantRecord>;
+  isApprovalGrantConsumable?(input: {
+    readonly tenantId: string;
+    readonly approvalId: string;
+    readonly nonceHash: string;
+    readonly now?: Date | undefined;
+  }): Promise<boolean>;
   consumeApprovalGrantAtomic(input: ConsumeApprovalGrantInput): Promise<boolean>;
   recordApprovalRejection(input: RecordApprovalRejectionInput): Promise<boolean>;
 }
@@ -220,6 +226,24 @@ export function createPostgresApprovalRepository(pool: pg.Pool): ApprovalReposit
         });
 
         return toGrantRecord(inserted);
+      });
+    },
+
+    async isApprovalGrantConsumable(input): Promise<boolean> {
+      const now = input.now ?? new Date();
+      return withTenantTransaction(pool, input.tenantId, async ({ client }) => {
+        const result = await client.query<{ id: string }>(
+          `SELECT id
+           FROM public.approval_grants
+           WHERE tenant_id = $1
+             AND id = $2
+             AND nonce_hash = $3
+             AND state = 'issued'
+             AND expires_at > $4
+           LIMIT 1;`,
+          [input.tenantId, input.approvalId, input.nonceHash, now],
+        );
+        return result.rowCount === 1;
       });
     },
 

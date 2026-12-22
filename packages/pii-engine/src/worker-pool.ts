@@ -26,6 +26,7 @@ export interface PiiInspectionPoolOptions {
   readonly size?: number | undefined;
   readonly maxQueueSize?: number | undefined;
   readonly taskTimeoutMs?: number | undefined;
+  readonly startupTimeoutMs?: number | undefined;
   readonly maxInspectionChars?: number | undefined;
 }
 
@@ -64,20 +65,24 @@ interface QueuedTask {
 
 interface WorkerSlot {
   worker: Worker;
+  ready: boolean;
+  awaitingReady: boolean;
   busy: boolean;
   currentTask: QueuedTask | null;
   timer: NodeJS.Timeout | null;
   abortCleanup: (() => void) | null;
 }
 
-interface WorkerResponseMessage {
-  readonly id: number;
-  readonly ok: boolean;
-  readonly result?: unknown;
-  readonly code?: 'size_limit' | 'worker_error';
-  readonly observedChars?: number;
-  readonly maxChars?: number;
-}
+type WorkerResponseMessage =
+  | { readonly kind: 'ready' }
+  | {
+      readonly id: number;
+      readonly ok: boolean;
+      readonly result?: unknown;
+      readonly code?: 'size_limit' | 'worker_error';
+      readonly observedChars?: number;
+      readonly maxChars?: number;
+    };
 
 function resolveWorkerUrl(): URL {
   const siblingJs = new URL('./inspection-worker.js', import.meta.url);
@@ -105,6 +110,7 @@ export class PiiInspectionPool {
   private readonly size: number;
   private readonly maxQueueSize: number;
   private readonly taskTimeoutMs: number;
+  private readonly startupTimeoutMs: number;
   private readonly maxInspectionChars: number;
 
   private readonly slots: WorkerSlot[] = [];
@@ -123,6 +129,10 @@ export class PiiInspectionPool {
     this.size = Math.max(1, Math.min(16, Math.trunc(options.size ?? defaultSize)));
     this.maxQueueSize = Math.max(1, Math.trunc(options.maxQueueSize ?? 32));
     this.taskTimeoutMs = Math.max(10, Math.trunc(options.taskTimeoutMs ?? 1_000));
+    this.startupTimeoutMs = Math.max(
+      this.taskTimeoutMs,
+      Math.trunc(options.startupTimeoutMs ?? 10_000),
+    );
     this.maxInspectionChars = Math.max(
       1,
       Math.trunc(options.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS),
@@ -156,6 +166,8 @@ export class PiiInspectionPool {
     const worker = new Worker(this.workerUrl, { execArgv: [] });
     const slot: WorkerSlot = {
       worker,
+      ready: false,
+      awaitingReady: false,
       busy: false,
       currentTask: null,
       timer: null,
@@ -177,11 +189,30 @@ export class PiiInspectionPool {
   }
 
   private handleWorkerMessage(slot: WorkerSlot, msg: WorkerResponseMessage): void {
+    if ('kind' in msg) {
+      slot.ready = true;
+      const pending = slot.currentTask;
+      if (pending !== null && slot.awaitingReady) {
+        slot.awaitingReady = false;
+        if (slot.timer !== null) {
+          clearTimeout(slot.timer);
+        }
+        slot.timer = setTimeout(() => {
+          if (slot.currentTask === pending) {
+            this.handleWorkerFailure(slot, 'timeout');
+          }
+        }, this.taskTimeoutMs);
+        slot.worker.postMessage({ id: pending.id, ...pending.payload });
+      }
+      return;
+    }
+
     const task = slot.currentTask;
     if (task === null || task.id !== msg.id) {
       return;
     }
     this.clearSlotHandles(slot);
+    slot.awaitingReady = false;
     slot.currentTask = null;
     slot.busy = false;
 
@@ -209,6 +240,8 @@ export class PiiInspectionPool {
     const task = slot.currentTask;
     const oldWorker = slot.worker;
     this.clearSlotHandles(slot);
+    slot.ready = false;
+    slot.awaitingReady = false;
     slot.currentTask = null;
     slot.busy = false;
 
@@ -241,12 +274,14 @@ export class PiiInspectionPool {
 
     slot.busy = true;
     slot.currentTask = task;
+    const timeoutMs = slot.ready ? this.taskTimeoutMs : this.startupTimeoutMs;
+    slot.awaitingReady = !slot.ready;
 
     slot.timer = setTimeout(() => {
       if (slot.currentTask === task) {
         this.handleWorkerFailure(slot, 'timeout');
       }
-    }, this.taskTimeoutMs);
+    }, timeoutMs);
 
     if (task.signal !== undefined) {
       const onAbort = (): void => {
@@ -260,7 +295,9 @@ export class PiiInspectionPool {
       };
     }
 
-    slot.worker.postMessage({ id: task.id, ...task.payload });
+    if (slot.ready) {
+      slot.worker.postMessage({ id: task.id, ...task.payload });
+    }
   }
 
   private dispatchNext(): void {
