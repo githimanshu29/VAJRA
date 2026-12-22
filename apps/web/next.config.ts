@@ -1,12 +1,14 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
 
+const isDev = process.env['NODE_ENV'] !== 'production';
+
 const securityHeaders = [
   {
     key: 'Content-Security-Policy',
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
@@ -29,6 +31,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  allowedDevOrigins: ['127.0.0.1'],
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   outputFileTracingRoot: path.join(process.cwd(), '..', '..'),
   serverExternalPackages: [
     '@vajra/sdk',

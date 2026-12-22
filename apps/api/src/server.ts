@@ -15,6 +15,7 @@ import {
 } from '@vajra/cortex';
 import {
   createDbPool,
+  createPostgresApprovalRepository,
   createPostgresDeletionRepository,
   createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
@@ -22,6 +23,7 @@ import {
 import { createLedgerRootVerifier, createPostgresLedgerRepository } from '@vajra/ledger';
 import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
+import { resolveApprovalKeyConfig } from './approvals-config.js';
 import {
   createFailoverLlmProvider,
   createOpenAiCompatibleProvider,
@@ -157,6 +159,7 @@ const telemetry = createTelemetryRecorder({
 const errorReporter = createScrubbedSentryReporter({
   dsn: env.SENTRY_DSN,
 });
+const approvalKeys = resolveApprovalKeyConfig(env);
 const ledgerRootVerifier =
   env.LEDGER_PUBLIC_KEYS_JSON !== undefined
     ? createLedgerRootVerifier({
@@ -190,6 +193,11 @@ const app = createApp({
         },
         providerPolicies: createPostgresProviderPolicyRepository(pool),
         repository: createPostgresSentinelRepository(pool),
+        approvals: {
+          repository: createPostgresApprovalRepository(pool),
+          ...(approvalKeys.signer !== undefined ? { signer: approvalKeys.signer } : {}),
+          ...(approvalKeys.verifier !== undefined ? { verifier: approvalKeys.verifier } : {}),
+        },
         ledger: {
           repository: createPostgresLedgerRepository(pool),
           ...(ledgerRootVerifier !== undefined ? { rootVerifier: ledgerRootVerifier } : {}),
@@ -218,6 +226,8 @@ const server = app.listen(env.PORT, env.HOST, () => {
       vajraEnv: env.VAJRA_ENV ?? null,
       version: SERVICE_VERSION,
       databaseConfigured: pool !== undefined,
+      approvalsSignerConfigured: approvalKeys.signer !== undefined,
+      approvalsVerifierConfigured: approvalKeys.verifier !== undefined,
       configuredProviders: configuredProviders.map((p) => p.providerId),
       defaultProvider: env.LLM_DEFAULT_PROVIDER,
       langsmithEnabled: tracer !== undefined,

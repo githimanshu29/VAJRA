@@ -49,6 +49,7 @@ describe('@vajra/config', () => {
       {
         authorization: 'Bearer fake-secret-token',
         'x-api-key': 'fake-api-key-123',
+        APPROVAL_PRIVATE_KEY_PEM: 'FAKE_PEM_CANARY',
         messages: [{ role: 'user', content: 'SYNTHETIC_SECRET_PROMPT' }],
         prompt: 'SYNTHETIC_SECRET_PROMPT',
         rawPii: 'FAKE_IDENTIFIER_VALUE',
@@ -62,7 +63,19 @@ describe('@vajra/config', () => {
     expect(output).toContain('[REDACTED]');
     expect(output).not.toContain('fake-secret-token');
     expect(output).not.toContain('fake-api-key-123');
+    expect(output).not.toContain('FAKE_PEM_CANARY');
     expect(output).not.toContain('SYNTHETIC_SECRET_PROMPT');
     expect(output).not.toContain('FAKE_IDENTIFIER_VALUE');
+  });
+
+  it('parses optional Ed25519 approval key env vars', () => {
+    const env = loadEnv({
+      APPROVAL_SIGNING_KEY_ID: 'k1',
+      APPROVAL_PRIVATE_KEY_PEM: 'placeholder-pem',
+      APPROVAL_PUBLIC_KEYS_JSON: '{"k1":"placeholder-pub"}',
+    });
+    expect(env.APPROVAL_SIGNING_KEY_ID).toBe('k1');
+    expect(env.APPROVAL_PRIVATE_KEY_PEM).toBe('placeholder-pem');
+    expect(env.APPROVAL_PUBLIC_KEYS_JSON).toBe('{"k1":"placeholder-pub"}');
   });
 });

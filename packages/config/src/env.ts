@@ -126,6 +126,10 @@ export const envSchema = z.object({
   LLM_FAILOVER_COOLDOWN_MS: z.coerce.number().int().min(0).max(600_000).default(60_000),
   LANGSMITH_API_KEY: z.string().min(1).optional(),
   LANGSMITH_PROJECT: z.string().min(1).optional(),
+  // Optional Ed25519 approval token signing & verification keys (ADR-0006, separate domain).
+  APPROVAL_SIGNING_KEY_ID: z.string().min(1).max(64).optional(),
+  APPROVAL_PRIVATE_KEY_PEM: z.string().min(1).optional(),
+  APPROVAL_PUBLIC_KEYS_JSON: z.string().min(2).optional(),
   // Phase 6 Observability & external Ledger verification public keys (private keys stay outside DB/API).
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
   OTEL_SERVICE_NAME: z.string().min(1).default('vajra-sentinel'),

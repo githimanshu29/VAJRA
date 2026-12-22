@@ -42,6 +42,7 @@
     "db:generate": "npm run db:generate --workspace=@vajra/database",
     "db:migrate": "npm run build --workspace=@vajra/database && npm run db:migrate --workspace=@vajra/database",
     "db:bootstrap": "npm run db:migrate",
+    "db:seed:dev": "tsx apps/api/src/cli/seed-dev.ts",
     "shield:daily": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:unit && npm run test:property && npm run eval:smoke"
   },
   "devDependencies": {
