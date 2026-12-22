@@ -46,6 +46,14 @@ export interface DeletionRepository {
   }): Promise<DeletionJobRecord | null>;
   anonymizePrincipalRequests(tenantId: string, dataPrincipalRef: string): Promise<number>;
   deletePrincipalConsentRecords(tenantId: string, dataPrincipalRef: string): Promise<number>;
+  recordConsentEvidence?(input: {
+    readonly tenantId: string;
+    readonly dataPrincipalRef: string;
+    readonly purpose: string;
+    readonly eventType: 'withdrawn' | 'erased';
+    readonly sourceRef: string;
+  }): Promise<void>;
+  purgeExpiredDeletionJobs?(tenantId: string, now?: Date): Promise<number>;
   listPendingOutboxEvents(
     tenantId: string,
     limit: number,
@@ -296,6 +304,31 @@ export function createPostgresDeletionRepository(pool: pg.Pool): DeletionReposit
       });
     },
 
+    async recordConsentEvidence(input): Promise<void> {
+      await withTenantTransaction(pool, input.tenantId, async ({ client }) => {
+        await client.query(
+          `INSERT INTO public.consent_evidence_events
+             (tenant_id, data_principal_ref, purpose, event_type, source_ref)
+           VALUES ($1, $2, $3, $4, $5);`,
+          [input.tenantId, input.dataPrincipalRef, input.purpose, input.eventType, input.sourceRef],
+        );
+      });
+    },
+
+    async purgeExpiredDeletionJobs(tenantId: string, now: Date = new Date()): Promise<number> {
+      return withTenantTransaction(pool, tenantId, async ({ client }) => {
+        const res = await client.query<{ id: string }>(
+          `DELETE FROM public.deletion_jobs
+           WHERE tenant_id = $1
+             AND status = 'completed'
+             AND retention_expires_at <= $2
+           RETURNING id;`,
+          [tenantId, now],
+        );
+        return res.rowCount ?? 0;
+      });
+    },
+
     async listPendingOutboxEvents(
       tenantId: string,
       limit: number,
@@ -352,6 +385,13 @@ export function createInMemoryDeletionRepository(): DeletionRepository {
   const outbox = new Map<string, OutboxEventRecord>();
   const principalRequests = new Map<string, number>();
   const principalConsents = new Map<string, number>();
+  const consentEvidence: Array<{
+    tenantId: string;
+    dataPrincipalRef: string;
+    purpose: string;
+    eventType: 'withdrawn' | 'erased';
+    sourceRef: string;
+  }> = [];
 
   return {
     createDeletionJobWithOutbox(input): Promise<CreateDeletionJobResult> {
@@ -485,6 +525,28 @@ export function createInMemoryDeletionRepository(): DeletionRepository {
       const count = principalConsents.get(k) ?? 0;
       principalConsents.set(k, 0);
       return Promise.resolve(count);
+    },
+
+    recordConsentEvidence(input): Promise<void> {
+      consentEvidence.push({ ...input });
+      return Promise.resolve();
+    },
+
+    purgeExpiredDeletionJobs(tenantId, now = new Date()): Promise<number> {
+      const cutoff = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+      let removed = 0;
+      for (const [id, job] of jobs.entries()) {
+        if (
+          job.tenantId === tenantId &&
+          job.status === 'completed' &&
+          job.completedAt !== null &&
+          new Date(job.completedAt).getTime() <= cutoff
+        ) {
+          jobs.delete(id);
+          removed += 1;
+        }
+      }
+      return Promise.resolve(removed);
     },
 
     listPendingOutboxEvents(tenantId, limit, now = new Date()): Promise<OutboxEventRecord[]> {

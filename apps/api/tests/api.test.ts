@@ -523,7 +523,8 @@ describe('Sentinel API (@vajra/api)', () => {
       expect(mockProvider.getCallCount()).toBe(0);
     }
 
-    // 3. Role boundary (user + assistant) is never joined.
+    // 3. Bounded cross-role split (user + assistant) is now redacted per message in v0.5.0
+    // so provider-bound conversations cannot reconstruct identifiers across role boundaries.
     {
       const { logger } = createMemoryLogger();
       const mockProvider = createRecordingMockProvider();
@@ -539,10 +540,10 @@ describe('Sentinel API (@vajra/api)', () => {
         });
 
       expect(res.status).toBe(200);
-      expect(res.headers['x-vajra-input-redacted']).toBeUndefined();
+      expect(res.headers['x-vajra-input-redacted']).toBe('true');
       const sentMessages = mockProvider.getCalls()[0]?.payload.messages ?? [];
-      expect(sentMessages[0]?.content).toBe('My PAN is ABCPE');
-      expect(sentMessages[1]?.content).toBe('1234F is a suffix example.');
+      expect(sentMessages[0]?.content).toBe('My PAN is [REDACTED_IN_PAN]');
+      expect(sentMessages[1]?.content).toBe('[REDACTED_IN_PAN] is a suffix example.');
     }
   });
 });

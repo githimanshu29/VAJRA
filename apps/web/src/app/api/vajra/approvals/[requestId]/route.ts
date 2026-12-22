@@ -1,9 +1,13 @@
 import { approvalPreviewResponseSchema, uuidParamSchema } from '@vajra/shared-types';
+import { authorizeBffRequest } from '@/lib/auth';
 import { bffError, jsonNoStore, sentinelAuthorizedFetch } from '@/lib/sentinel';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_req: Request, context: { params: Promise<{ requestId: string }> }) {
+export async function GET(req: Request, context: { params: Promise<{ requestId: string }> }) {
+  const authz = authorizeBffRequest(req, { permission: 'approvals:read' });
+  if (!authz.ok) return authz.response;
+
   const { requestId } = await context.params;
   const parsedId = uuidParamSchema.safeParse(requestId);
   if (!parsedId.success) {

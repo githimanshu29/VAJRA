@@ -1,4 +1,5 @@
 import { uuidParamSchema } from '@vajra/shared-types';
+import { auditDashboardEvent, authorizeBffRequest } from '@/lib/auth';
 import {
   bffError,
   handleBffUnknownError,
@@ -8,7 +9,10 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(_req: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
+  const authz = authorizeBffRequest(req, { permission: 'deletions:write', requireCsrf: true });
+  if (!authz.ok) return authz.response;
+
   const setup = requireSentinelClient();
   if (!setup.ok) return setup.response;
 
@@ -20,6 +24,14 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
 
   try {
     const job = await setup.client.retryDeletionRequest(parsedId.data);
+    auditDashboardEvent({
+      action: 'deletion_retry',
+      outcome: 'allow',
+      path: '/api/vajra/deletions/[id]/retry',
+      userId: authz.session.sub,
+      tenantId: authz.session.tenantId,
+      role: authz.session.role,
+    });
     return jsonNoStore(job, 200);
   } catch (err) {
     return handleBffUnknownError(err);

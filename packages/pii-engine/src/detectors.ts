@@ -15,7 +15,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.4.0';
+export const PII_ENGINE_VERSION = '0.5.0';
 
 function stripAllowedSeparators(value: string): string {
   return value.replace(/[ \t\u00A0-]+/g, '');
@@ -240,8 +240,10 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_phone',
     entityType: 'IN_PHONE',
     sensitivity: 'high',
+    // Supports +91 / (+91) / 91 / (91) / 0 prefixes with space, hyphen, or dot separators.
+    // Strict digit/dot lookarounds prevent matching versions, IPv4s, or longer numeric strings.
     pattern:
-      /(?<![A-Za-z0-9])((?:(?:\+?91[\s-]?)|0)?(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{9}))(?![A-Za-z0-9])/g,
+      /(?<![A-Za-z0-9.])((?:(?:\(\+91\)|\(91\)|\+?91)[\s.-]?|0)?(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]\d{3}[\s.-]\d{4}|[6-9]\d{9}))(?![A-Za-z0-9]|\.\d)/g,
     requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) =>
@@ -323,4 +325,12 @@ export function runDetectorsOnView(view: InspectionView): PiiFinding[] {
   }
 
   return findings;
+}
+
+/**
+ * Reuses the exact structured detector table against a decoded plain ASCII candidate
+ * (for bounded Base64/Hex inspection in `obfuscation-detectors.ts`).
+ */
+export function runStructuredDetectorsOnPlainText(text: string): PiiFinding[] {
+  return runDetectorsOnView({ id: 'raw', text, offsets: [], identity: true });
 }

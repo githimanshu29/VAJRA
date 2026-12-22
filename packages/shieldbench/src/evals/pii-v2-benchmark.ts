@@ -66,7 +66,11 @@ function evaluateV2Split(
   let totalUnder = 0;
 
   for (const entry of cases) {
-    const msgInspections = inspectChatMessages(entry.messages);
+    // Frozen Phase 3.1 pii-corpus-v2 specifies same-role-only cross-message boundaries
+    // (PII-V2-XBND-*). Live Sentinel defaults to `enableCrossRoleInspection: true` (v0.5.0).
+    const msgInspections = inspectChatMessages(entry.messages, {
+      enableCrossRoleInspection: false,
+    });
     const results = msgInspections.map((m) => m.result);
     const decision = evaluateDeterministicPolicy(
       { model: 'synthetic-benchmark-v2', messages: [...entry.messages] },

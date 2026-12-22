@@ -1,4 +1,5 @@
 import { ledgerEventsQuerySchema } from '@vajra/shared-types';
+import { authorizeBffRequest } from '@/lib/auth';
 import {
   bffError,
   handleBffUnknownError,
@@ -9,6 +10,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
+  const authz = authorizeBffRequest(req, { permission: 'ledger:read' });
+  if (!authz.ok) return authz.response;
+
   const setup = requireSentinelClient();
   if (!setup.ok) return setup.response;
 

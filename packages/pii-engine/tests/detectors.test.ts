@@ -273,22 +273,30 @@ describe('@vajra/pii-engine structured Indian PII detectors', () => {
     expect(inspUid[0]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
     expect(inspUid[1]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
 
-    // 4. Role boundaries MUST NEVER be joined (user + assistant, system + user).
+    // 4. Default mode detects bounded cross-role splits (user+assistant, system+user)
+    // while keeping each message's role & source span independent. Passing
+    // `enableCrossRoleInspection: false` strictly disables cross-role joining.
     const crossRoleUA = [
       { role: 'user' as const, content: `My PAN is ${pan.slice(0, 5)}` },
       { role: 'assistant' as const, content: `${pan.slice(5)} is the format.` },
     ];
     const inspUA = inspectChatMessages(crossRoleUA);
-    expect(inspUA[0]?.result.findings).toEqual([]);
-    expect(inspUA[1]?.result.findings).toEqual([]);
+    expect(inspUA[0]?.result.findings[0]?.entityType).toBe('IN_PAN');
+    expect(inspUA[1]?.result.findings[0]?.entityType).toBe('IN_PAN');
+    const inspUANoCross = inspectChatMessages(crossRoleUA, { enableCrossRoleInspection: false });
+    expect(inspUANoCross[0]?.result.findings).toEqual([]);
+    expect(inspUANoCross[1]?.result.findings).toEqual([]);
 
     const crossRoleSU = [
       { role: 'system' as const, content: `Prefix ${uid.slice(0, 4)} ${uid.slice(4, 8)}` },
       { role: 'user' as const, content: `${uid.slice(8)} reference.` },
     ];
     const inspSU = inspectChatMessages(crossRoleSU);
-    expect(inspSU[0]?.result.findings).toEqual([]);
-    expect(inspSU[1]?.result.findings).toEqual([]);
+    expect(inspSU[0]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
+    expect(inspSU[1]?.result.findings[0]?.entityType).toBe('IN_AADHAAR');
+    const inspSUNoCross = inspectChatMessages(crossRoleSU, { enableCrossRoleInspection: false });
+    expect(inspSUNoCross[0]?.result.findings).toEqual([]);
+    expect(inspSUNoCross[1]?.result.findings).toEqual([]);
 
     // 5. Obfuscation across boundary propagates to both touched messages.
     const obfSplit = [

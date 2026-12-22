@@ -22,6 +22,11 @@ export default {
     'packages/auth/src/approval-token.ts',
     'packages/cortex/src/coordinator.ts',
     'packages/cortex/src/graph.ts',
+    'packages/ledger/src/hash-chain.ts',
+    'packages/ledger/src/merkle.ts',
+    'packages/ledger/src/signing.ts',
+    'packages/shared-types/src/provider.ts',
+    'apps/worker/src/deletion-saga.ts',
   ],
   reporters: ['progress', 'clear-text', 'json'],
   jsonReporter: {

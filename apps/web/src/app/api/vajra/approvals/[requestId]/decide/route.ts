@@ -4,22 +4,30 @@ import {
   formatSafeZodIssues,
   uuidParamSchema,
 } from '@vajra/shared-types';
+import { auditDashboardEvent, authorizeBffRequest } from '@/lib/auth';
 import { bffError, jsonNoStore, sentinelAuthorizedFetch } from '@/lib/sentinel';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request, context: { params: Promise<{ requestId: string }> }) {
-  const { requestId } = await context.params;
-  const parsedId = uuidParamSchema.safeParse(requestId);
-  if (!parsedId.success) {
-    return bffError(400, 'invalid_request_id', 'Request ID must be a valid UUID.');
-  }
-
   let raw: unknown;
   try {
     raw = await req.json();
   } catch {
     return bffError(400, 'malformed_json', 'Decision payload is not valid JSON.');
+  }
+
+  const authz = authorizeBffRequest(req, {
+    permission: 'approvals:decide',
+    requireCsrf: true,
+    body: raw,
+  });
+  if (!authz.ok) return authz.response;
+
+  const { requestId } = await context.params;
+  const parsedId = uuidParamSchema.safeParse(requestId);
+  if (!parsedId.success) {
+    return bffError(400, 'invalid_request_id', 'Request ID must be a valid UUID.');
   }
 
   const parsedBody = approvalDecisionRequestSchema.safeParse(raw);
@@ -62,5 +70,13 @@ export async function POST(req: Request, context: { params: Promise<{ requestId:
     );
   }
 
+  auditDashboardEvent({
+    action: `approval_${parsedBody.data.decision}`,
+    outcome: 'allow',
+    path: '/api/vajra/approvals/[requestId]/decide',
+    userId: authz.session.sub,
+    tenantId: authz.session.tenantId,
+    role: authz.session.role,
+  });
   return jsonNoStore(validated.data, 200);
 }

@@ -8,6 +8,7 @@ import {
 import { redactText } from '@vajra/vault';
 import { isActionablePiiFinding, phase2PolicyEngine } from '@vajra/warden';
 import { z } from 'zod';
+import { authorizeBffRequest } from '@/lib/auth';
 import { bffError, jsonNoStore, sentinelAuthorizedFetch } from '@/lib/sentinel';
 import type { DeskPipelineResponse, SafeInspectionSummary } from '@/lib/ui-types';
 
@@ -55,6 +56,13 @@ export async function POST(req: Request) {
   } catch {
     return bffError(400, 'malformed_json', 'Request payload is not valid JSON.');
   }
+
+  const authz = authorizeBffRequest(req, {
+    permission: 'chat:write',
+    requireCsrf: true,
+    body: raw,
+  });
+  if (!authz.ok) return authz.response;
 
   const parsed = deskBodySchema.safeParse(raw);
   if (!parsed.success) {

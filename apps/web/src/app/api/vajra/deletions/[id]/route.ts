@@ -1,4 +1,5 @@
 import { uuidParamSchema } from '@vajra/shared-types';
+import { authorizeBffRequest } from '@/lib/auth';
 import {
   bffError,
   handleBffUnknownError,
@@ -8,7 +9,10 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
+  const authz = authorizeBffRequest(req, { permission: 'deletions:read' });
+  if (!authz.ok) return authz.response;
+
   const setup = requireSentinelClient();
   if (!setup.ok) return setup.response;
 

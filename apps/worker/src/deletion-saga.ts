@@ -170,17 +170,27 @@ export async function executeDeletionSaga(
     }
   }
 
-  // Step 6: Delete tenant-scoped consent_records matching subject_ref.
+  // Step 6: Delete tenant-scoped consent_records matching subject_ref, while preserving
+  // minimal append-only withdrawal/erasure proof (no raw PII or raw consent text).
   if (steps['delete_consent_records']?.status !== 'completed') {
     try {
       const deleted = await input.deletionRepository.deletePrincipalConsentRecords(
         input.tenantId,
         job.dataPrincipalRef,
       );
+      if (input.deletionRepository.recordConsentEvidence !== undefined) {
+        await input.deletionRepository.recordConsentEvidence({
+          tenantId: input.tenantId,
+          dataPrincipalRef: job.dataPrincipalRef,
+          purpose: 'all_registered_purposes',
+          eventType: 'erased',
+          sourceRef: `deletion_job:${job.id}`,
+        });
+      }
       steps['delete_consent_records'] = stepResult(
         'completed',
         deleted,
-        `Deleted ${String(deleted)} consent_records rows.`,
+        `Deleted ${String(deleted)} consent_records rows and appended minimal erasure evidence.`,
       );
     } catch {
       failedStepCode = failedStepCode ?? 'consent_delete_failed';

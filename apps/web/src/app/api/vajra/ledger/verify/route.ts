@@ -1,8 +1,12 @@
+import { authorizeBffRequest } from '@/lib/auth';
 import { handleBffUnknownError, jsonNoStore, requireSentinelClient } from '@/lib/sentinel';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const authz = authorizeBffRequest(req, { permission: 'ledger:read' });
+  if (!authz.ok) return authz.response;
+
   const setup = requireSentinelClient();
   if (!setup.ok) return setup.response;
 

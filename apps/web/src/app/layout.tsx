@@ -1,27 +1,28 @@
 import type { Metadata } from 'next';
-import { Azeret_Mono, Golos_Text, Noto_Sans_Devanagari } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { AppProviders } from '@/components/providers';
 import './globals.css';
 
-const golosText = Golos_Text({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+// Self-hosted SIL OFL variable fonts — zero build-time network fetches.
+const golosText = localFont({
+  src: '../fonts/golos-text-latin.woff2',
+  weight: '400 700',
   variable: '--font-golos',
   display: 'swap',
 });
 
-const devanagari = Noto_Sans_Devanagari({
-  subsets: ['devanagari'],
-  weight: ['400', '500', '600', '700'],
+const devanagari = localFont({
+  src: '../fonts/noto-sans-devanagari.woff2',
+  weight: '400 700',
   variable: '--font-devanagari',
   display: 'swap',
 });
 
-const azeretMono = Azeret_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
+const azeretMono = localFont({
+  src: '../fonts/azeret-mono-latin.woff2',
+  weight: '400 500',
   variable: '--font-azeret-mono',
   display: 'swap',
 });

@@ -22,6 +22,7 @@ export default defineConfig({
       '@vajra/sdk': path.resolve(rootDir, 'packages/sdk/src/index.ts'),
       '@vajra/shieldbench': path.resolve(rootDir, 'packages/shieldbench/src/index.ts'),
       '@vajra/redforge': path.resolve(rootDir, 'packages/redforge/src/index.ts'),
+      '@': path.resolve(rootDir, 'apps/web/src'),
     },
   },
   test: {

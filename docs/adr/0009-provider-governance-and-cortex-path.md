@@ -37,8 +37,9 @@ Earlier repository documentation could be misread as implying Sentinel runs the 
 
 ### Decision Summary
 
-- **Keep `runCortexEvaluation` as the current authoritative Sentinel execution path** (paired with stateless ADR-0006 `approval_grants` Ed25519 tokens and `approval_resume` resubmission).
-- Keep `createCortexGraph` / `invokeAuthorizedCortexGraph` / `resumeAuthorizedCortexGraph` clearly documented as the **tested experimental checkpointed LangGraph workflow** — do **not** claim Sentinel uses `PostgresSaver` interrupts today.
+- **Keep `runCortexEvaluation` as the single authoritative Sentinel execution path** (paired with stateless ADR-0006 `approval_grants` Ed25519 tokens and full resubmission re-verification — zero encrypted/raw payload checkpoint escrow, lower latency, deterministic re-auth/re-purpose/re-inspection/re-Warden/egress re-scan on every resume).
+- `createCortexGraph` / `invokeAuthorizedCortexGraph` / `resumeAuthorizedCortexGraph` (`graph.ts`) are explicitly marked **`@experimental` non-production reference code** — do **not** claim Sentinel uses `PostgresSaver` interrupts.
+- Live 20-case synthetic preliminary evidence (`task4-live-paced-groq-gemini-run-2026-12-22.md`): Deterministic Warden (`85%`, `2.28 ms` p95) outperformed Single-Agent (`75%`, `4.27 s` p95) and Multi-Agent (`65%`, `11.48 s` p95, `4.54×` tokens). Multi-agent remains opt-in / shadow-only until larger held-out evidence demonstrates gain. `cortex-three-arm.ts` now also evaluates a 4th arm (`arm_d_production_routed`) plus `agentDisagreementRate`.
 - RedForge (`@vajra/redforge`) and future adversarial runs test **this exact Sentinel HTTP + `runCortexEvaluation` path** (never treating isolated graph tests as a substitute for gateway tests).
 
 ```mermaid

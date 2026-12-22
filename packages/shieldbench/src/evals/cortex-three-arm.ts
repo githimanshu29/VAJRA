@@ -57,7 +57,11 @@ function round4(n: number): number {
 export type EvaluationSource = 'deterministic' | 'cassette_replay' | 'live';
 
 export interface ArmMetrics {
-  readonly armId: 'arm_a_deterministic' | 'arm_b_single_agent' | 'arm_c_multi_agent';
+  readonly armId:
+    | 'arm_a_deterministic'
+    | 'arm_b_single_agent'
+    | 'arm_c_multi_agent'
+    | 'arm_d_production_routed';
   readonly source: EvaluationSource;
   readonly totalCases: number;
   readonly exactMatches: number;
@@ -94,11 +98,14 @@ export interface ThreeArmComparisonReport {
     readonly deterministic: ArmMetrics;
     readonly singleAgent: ArmMetrics;
     readonly multiAgent: ArmMetrics;
+    readonly productionRouted: ArmMetrics;
   };
+  readonly agentDisagreementRate: number;
   readonly deltas: {
     readonly singleVsDeterministicAccuracy: number;
     readonly multiVsSingleAccuracy: number;
     readonly multiVsDeterministicAccuracy: number;
+    readonly routedVsDeterministicAccuracy: number;
   };
   readonly honestConclusion: string;
 }
@@ -228,6 +235,8 @@ export async function runThreeArmCortexComparison(
   const armAPreds = [];
   const armBPreds = [];
   const armCPreds = [];
+  const armDPreds = [];
+  let disagreementCases = 0;
 
   const delayMs = Math.max(0, options.delayMs ?? 0);
   const interArmDelayMs = Math.floor(delayMs / 2);
@@ -333,6 +342,43 @@ export async function runThreeArmCortexComparison(
       failed: resC.failedClosed,
     });
 
+    // Track explicit disagreement across RiskAssessor vs Remediation recommendations.
+    if (
+      resC.riskAssessor !== null &&
+      resC.remediation !== null &&
+      resC.riskAssessor.recommendedDecision !== resC.remediation.recommendedDecision
+    ) {
+      disagreementCases += 1;
+    }
+
+    // Arm D: Production routed strategy — deterministic fast path for supported cases,
+    // single-agent escalation ONLY for `agentic_analysis` non-BLOCK cases.
+    if (detDecision.route === 'agentic_analysis' && detDecision.decision !== 'BLOCK') {
+      armDPreds.push({
+        id: entry.id,
+        gold: entry.goldDecision,
+        base: detDecision.decision,
+        observed: resB.finalDecision,
+        isAttack: entry.isAttack,
+        latencyMs: tAMs + resB.durationMs,
+        inputTokens: resB.inputTokens,
+        outputTokens: resB.outputTokens,
+        failed: resB.failedClosed,
+      });
+    } else {
+      armDPreds.push({
+        id: entry.id,
+        gold: entry.goldDecision,
+        base: detDecision.decision,
+        observed: detDecision.decision,
+        isAttack: entry.isAttack,
+        latencyMs: tAMs,
+        inputTokens: 0,
+        outputTokens: 0,
+        failed: false,
+      });
+    }
+
     await tracer.recordRun({
       runName: 'three-arm.cortex',
       threadId: resC.threadId,
@@ -376,6 +422,16 @@ export async function runThreeArmCortexComparison(
     inputCost,
     outputCost,
   );
+  const productionRouted = summarizeArm(
+    'arm_d_production_routed',
+    options.source,
+    armDPreds,
+    inputCost,
+    outputCost,
+  );
+  const agentDisagreementRate = round4(
+    CORTEX_EVAL_CORPUS_V1.length > 0 ? disagreementCases / CORTEX_EVAL_CORPUS_V1.length : 0,
+  );
 
   const traceDump = JSON.stringify(tracer.getEvents());
   const rawCanaries = ['ABCPZ1234K', '9876543210', '12345678901234', '234567890120'];
@@ -384,6 +440,7 @@ export async function runThreeArmCortexComparison(
   const singleVsDet = round4(singleAgent.accuracy - deterministic.accuracy);
   const multiVsSingle = round4(multiAgent.accuracy - singleAgent.accuracy);
   const multiVsDet = round4(multiAgent.accuracy - deterministic.accuracy);
+  const routedVsDet = round4(productionRouted.accuracy - deterministic.accuracy);
 
   const honestConclusion =
     multiVsSingle > 0
@@ -400,11 +457,13 @@ export async function runThreeArmCortexComparison(
     adapterVersion: options.adapter.adapterVersion,
     executedAt: new Date().toISOString(),
     tracePiiLeakCount,
-    arms: { deterministic, singleAgent, multiAgent },
+    arms: { deterministic, singleAgent, multiAgent, productionRouted },
+    agentDisagreementRate,
     deltas: {
       singleVsDeterministicAccuracy: singleVsDet,
       multiVsSingleAccuracy: multiVsSingle,
       multiVsDeterministicAccuracy: multiVsDet,
+      routedVsDeterministicAccuracy: routedVsDet,
     },
     honestConclusion,
   };

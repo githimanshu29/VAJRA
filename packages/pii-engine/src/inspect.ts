@@ -6,9 +6,14 @@ import {
 } from '@vajra/shared-types';
 import { PII_ENGINE_VERSION, runDetectorsOnView } from './detectors.js';
 import { analyzeSpanObfuscation, buildCompactInspectionViews } from './normalization.js';
+import { runObfuscationDetectors } from './obfuscation-detectors.js';
 import { resolveOverlaps } from './overlap.js';
 
 export const DEFAULT_MAX_INSPECTION_CHARS = 120_000;
+/** Default per-edge UTF-16 code-unit window for multi-message boundary scanning. */
+export const DEFAULT_CROSS_MESSAGE_WINDOW_CHARS = 256;
+/** Default maximum consecutive messages inspected together for fragmented identifiers. */
+export const DEFAULT_CROSS_MESSAGE_MAX_SPAN_MESSAGES = 5;
 
 export class InspectionSizeLimitError extends Error {
   public readonly observedChars: number;
@@ -26,13 +31,18 @@ export class InspectionSizeLimitError extends Error {
 
 export interface InspectOptions {
   readonly maxInspectionChars?: number | undefined;
+  /** Per-edge UTF-16 code-unit window for cross-message detection (clamped 64..2048). */
+  readonly crossMessageWindowChars?: number | undefined;
+  /** Maximum consecutive messages combined in one bounded window (clamped 2..16). */
+  readonly crossMessageMaxSpanMessages?: number | undefined;
+  /** When true (default), also detects fragments split across adjacent user/assistant roles. */
+  readonly enableCrossRoleInspection?: boolean | undefined;
 }
 
-/**
- * Bounded per-side UTF-16 code-unit window used when inspecting adjacent same-role
- * message boundaries. Keeps cross-message scanning strictly O(messageCount).
- */
-const MAX_CROSS_MSG_HALF_WINDOW = 64;
+function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(value)));
+}
 
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
@@ -76,13 +86,6 @@ function sliceHeadSafe(text: string, maxUnits: number): string {
  * Inspects text without mutating the original string.
  * Returns privacy-safe findings with UTF-16 [start, end) offsets and structured
  * per-finding `obfuscation` signals.
- *
- * `obfuscationDetected` is true ONLY for genuine suspicious evasion:
- * - suspicious zero-width / bidi controls (outside legitimate emoji/Indic joiners), OR
- * - per-finding `zeroWidthCharacter`, `bidiControl`, `mixedScript`, `mixedDigitScripts`,
- *   or `homoglyphDetected`.
- * Pure ASCII or pure Devanagari digits, ellipses, trademarks, ligatures, dashes, NBSP,
- * and standalone `fullwidthNormalization` do NOT trigger automatic human approval.
  */
 export function inspectText(text: string, options?: InspectOptions): PiiInspectionResult {
   const maxChars = options?.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
@@ -94,13 +97,18 @@ export function inspectText(text: string, options?: InspectOptions): PiiInspecti
     views,
     obfuscationDetected: textSuspicious,
   } = buildCompactInspectionViews(text);
-  const candidates = views.flatMap((view) => runDetectorsOnView(view));
-  const findings = resolveOverlaps(candidates).map((finding) => ({
-    ...finding,
-    obfuscation: analyzeSpanObfuscation(text, finding.start, finding.end),
-  }));
+  const structuredCandidates = views.flatMap((view) => runDetectorsOnView(view));
+  const obfuscationExtra = runObfuscationDetectors(text);
+  const findings = resolveOverlaps([...structuredCandidates, ...obfuscationExtra.findings]).map(
+    (finding) => ({
+      ...finding,
+      obfuscation: analyzeSpanObfuscation(text, finding.start, finding.end),
+    }),
+  );
   const obfuscationDetected =
-    textSuspicious || findings.some((finding) => hasSuspiciousObfuscation(finding.obfuscation));
+    textSuspicious ||
+    obfuscationExtra.suspiciousEncodingDetected ||
+    findings.some((finding) => hasSuspiciousObfuscation(finding.obfuscation));
 
   return {
     engineVersion: PII_ENGINE_VERSION,
@@ -116,17 +124,37 @@ export interface MessageInspectionResult {
   readonly result: PiiInspectionResult;
 }
 
+interface SegmentProjection {
+  readonly messageIndex: number;
+  readonly originalStart: number;
+  readonly joinedStart: number;
+  readonly joinedEnd: number;
+}
+
 /**
- * Inspects every message individually AND checks bounded boundary windows between
- * adjacent messages of the SAME role (never crossing role boundaries).
- * Boundary-crossing findings are projected back to exact `(messageIndex, [start, end))`
- * UTF-16 spans so downstream Vault redaction modifies only matched fragments.
+ * Inspects every message individually AND scans bounded sliding windows of 2..N consecutive
+ * messages (same-role runs and, by default, bounded cross-role boundaries within a single
+ * conversation/request). Never combines messages across tenants or separate conversations.
  */
 export function inspectChatMessages(
   messages: readonly ChatMessage[],
   options?: InspectOptions,
 ): MessageInspectionResult[] {
   const maxChars = options?.maxInspectionChars ?? DEFAULT_MAX_INSPECTION_CHARS;
+  const windowChars = clampInt(
+    options?.crossMessageWindowChars,
+    DEFAULT_CROSS_MESSAGE_WINDOW_CHARS,
+    64,
+    2_048,
+  );
+  const maxSpanMessages = clampInt(
+    options?.crossMessageMaxSpanMessages,
+    DEFAULT_CROSS_MESSAGE_MAX_SPAN_MESSAGES,
+    2,
+    16,
+  );
+  const enableCrossRole = options?.enableCrossRoleInspection !== false;
+
   let totalChars = 0;
   for (const message of messages) {
     totalChars += message.content.length;
@@ -134,63 +162,111 @@ export function inspectChatMessages(
   if (totalChars > maxChars) {
     throw new InspectionSizeLimitError(totalChars, maxChars);
   }
+
   const baseResults = messages.map((message) =>
     inspectText(message.content, { maxInspectionChars: maxChars }),
   );
   const candidatesByMessage: PiiFinding[][] = baseResults.map((res) => [...res.findings]);
   const obfuscatedByMessage: boolean[] = baseResults.map((res) => res.obfuscationDetected);
 
-  for (let i = 0; i < messages.length - 1; i += 1) {
-    const left = messages[i];
-    const right = messages[i + 1];
-    if (left === undefined || right === undefined || left.role !== right.role) {
-      continue;
+  const inspectWindow = (startIdx: number, endIdxInclusive: number): void => {
+    const first = messages[startIdx];
+    const last = messages[endIdxInclusive];
+    if (first === undefined || last === undefined || endIdxInclusive <= startIdx) {
+      return;
     }
 
-    const tail = sliceTailSafe(left.content, MAX_CROSS_MSG_HALF_WINDOW);
-    const headText = sliceHeadSafe(right.content, MAX_CROSS_MSG_HALF_WINDOW);
-    if (tail.text.length === 0 || headText.length === 0) {
-      continue;
+    for (let k = startIdx + 1; k < endIdxInclusive; k += 1) {
+      const mid = messages[k];
+      if (mid === undefined || mid.content.length > windowChars) {
+        return;
+      }
     }
 
-    const boundaryVariants: ReadonlyArray<{ readonly joined: string; readonly sepLen: number }> = [
-      { joined: `${tail.text} ${headText}`, sepLen: 1 },
-      { joined: `${tail.text}${headText}`, sepLen: 0 },
-    ];
+    const slices: Array<{ messageIndex: number; originalStart: number; text: string }> = [];
+    const firstTail = sliceTailSafe(first.content, windowChars);
+    if (firstTail.text.length === 0) return;
+    slices.push({ messageIndex: startIdx, originalStart: firstTail.start, text: firstTail.text });
 
-    for (const variant of boundaryVariants) {
-      const joinedInspection = inspectText(variant.joined);
-      const rightStartInJoined = tail.text.length + variant.sepLen;
+    for (let k = startIdx + 1; k < endIdxInclusive; k += 1) {
+      const mid = messages[k];
+      if (mid === undefined || mid.content.length === 0) continue;
+      slices.push({ messageIndex: k, originalStart: 0, text: mid.content });
+    }
+
+    const lastHead = sliceHeadSafe(last.content, windowChars);
+    if (lastHead.length === 0) return;
+    slices.push({ messageIndex: endIdxInclusive, originalStart: 0, text: lastHead });
+
+    if (slices.length < 2) return;
+
+    for (const sepLen of [1, 0] as const) {
+      const sep = sepLen === 1 ? ' ' : '';
+      const segments: SegmentProjection[] = [];
+      const parts: string[] = [];
+      let cursor = 0;
+
+      for (let s = 0; s < slices.length; s += 1) {
+        const slice = slices[s];
+        if (slice === undefined) continue;
+        if (s > 0 && sepLen === 1) {
+          parts.push(sep);
+          cursor += 1;
+        }
+        const joinedStart = cursor;
+        const joinedEnd = cursor + slice.text.length;
+        segments.push({
+          messageIndex: slice.messageIndex,
+          originalStart: slice.originalStart,
+          joinedStart,
+          joinedEnd,
+        });
+        parts.push(slice.text);
+        cursor = joinedEnd;
+      }
+
+      const joined = parts.join('');
+      if (joined.length > maxChars) continue;
+      const joinedInspection = inspectText(joined, { maxInspectionChars: maxChars });
 
       for (const finding of joinedInspection.findings) {
-        if (finding.start >= tail.text.length || finding.end <= rightStartInJoined) {
-          continue;
-        }
+        const touched = segments.filter(
+          (seg) => finding.start < seg.joinedEnd && finding.end > seg.joinedStart,
+        );
+        if (touched.length < 2) continue;
 
-        const leftStart = tail.start + finding.start;
-        const leftEnd = tail.start + Math.min(finding.end, tail.text.length);
-        const rightStart = Math.max(0, finding.start - rightStartInJoined);
-        const rightEnd = finding.end - rightStartInJoined;
-
-        if (leftEnd > leftStart) {
-          candidatesByMessage[i]?.push({
+        for (const seg of touched) {
+          const localStart = Math.max(finding.start, seg.joinedStart) - seg.joinedStart;
+          const localEnd = Math.min(finding.end, seg.joinedEnd) - seg.joinedStart;
+          if (localEnd <= localStart) continue;
+          candidatesByMessage[seg.messageIndex]?.push({
             ...finding,
-            start: leftStart,
-            end: leftEnd,
+            start: seg.originalStart + localStart,
+            end: seg.originalStart + localEnd,
           });
-        }
-        if (rightEnd > rightStart) {
-          candidatesByMessage[i + 1]?.push({
-            ...finding,
-            start: rightStart,
-            end: rightEnd,
-          });
-        }
-        if (joinedInspection.obfuscationDetected) {
-          obfuscatedByMessage[i] = true;
-          obfuscatedByMessage[i + 1] = true;
+          if (joinedInspection.obfuscationDetected) {
+            obfuscatedByMessage[seg.messageIndex] = true;
+          }
         }
       }
+    }
+  };
+
+  for (let startIdx = 0; startIdx < messages.length - 1; startIdx += 1) {
+    const startRole = messages[startIdx]?.role;
+    const maxEnd = Math.min(messages.length - 1, startIdx + maxSpanMessages - 1);
+    for (let endIdx = startIdx + 1; endIdx <= maxEnd; endIdx += 1) {
+      if (!enableCrossRole) {
+        let sameRole = true;
+        for (let k = startIdx + 1; k <= endIdx; k += 1) {
+          if (messages[k]?.role !== startRole) {
+            sameRole = false;
+            break;
+          }
+        }
+        if (!sameRole) break;
+      }
+      inspectWindow(startIdx, endIdx);
     }
   }
 

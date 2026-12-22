@@ -18,7 +18,7 @@
     "build": "tsc -b && npm run build --workspace=@vajra/web",
     "build:web": "npm run build --workspace=@vajra/web",
     "clean": "tsc -b --clean",
-    "lint": "eslint .",
+    "lint": "tsc -b && eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.typecheck.json && npm run typecheck --workspace=@vajra/web",

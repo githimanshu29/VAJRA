@@ -166,6 +166,10 @@ export interface CortexGraphHandle {
 }
 
 /**
+ * @experimental NON-PRODUCTION REFERENCE PATH (see ADR-0009).
+ * Sentinel HTTP routes (`apps/api/src/app.ts`) execute `runCortexEvaluation` (`coordinator.ts`)
+ * paired with stateless ADR-0006 Ed25519 approval tokens — NOT this checkpointed graph.
+ *
  * Builds the spec §2.4 LangGraph.js Cortex workflow:
  *   PREP -> [Classifier, PolicyAnalyst, RiskAssessor] -> JOIN -> Remediation
  *        -> VALIDATE_AND_WARDEN -> (REQUIRE_HUMAN_APPROVAL ? interrupt : END)

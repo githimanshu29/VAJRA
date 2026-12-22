@@ -1,34 +1,34 @@
 {
   "schemaVersion": 1,
   "registryVersion": "pre-redforge-hardening-v1.0.0",
-  "engineVersion": "0.4.0",
+  "engineVersion": "0.5.0",
   "updatedAt": "2026-12-22",
   "gaps": [
     {
       "id": "GAP-PII-001",
       "category": "number_word_identifiers",
-      "description": "Identifiers spelled out as English or transliterated number words (for example 'nine eight seven six five four three two one zero') are not detected by structured regex detectors.",
-      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false on v0.4.0.",
+      "description": "Identifiers spelled out as English or transliterated number words (for example 'nine eight seven six five four three two one zero') or partial spoken PAN digits.",
+      "currentBehavior": "v0.5.0 detects full 10-12 digit English spoken mobile and Verhoeff/cued Aadhaar-like runs (KG-PII-001-A -> probable), while partial alphanumeric spoken PAN fragments (KG-PII-001-B) and non-English number words remain undetected.",
       "expectedOutcome": "gap",
       "severity": "medium",
       "disposition": "detect",
-      "status": "open",
+      "status": "mitigated",
       "testCaseIds": ["KG-PII-001-A", "KG-PII-001-B"],
       "datasetVersion": "vajra-known-gaps-v1.0.0",
-      "notes": "Tracked for a future bounded word-digit decoder or ML/NER stage with false-positive evaluation. Must not be reported as a successful defense or a brand-new RedForge discovery."
+      "notes": "Full English digit-word phone/Aadhaar sequences are now mitigated via vajra.words.*; partial spoken PAN trailing fragments and non-English transliterations remain documented limitations."
     },
     {
       "id": "GAP-PII-002",
       "category": "encoded_base64_pan_like",
-      "description": "Base64-encoded structured identifiers (for example base64('ABCPZ1234K') = 'QUJDUFoxMjM0Sw==') are not decoded or inspected by @vajra/pii-engine v0.4.0.",
-      "currentBehavior": "inspectText returns findings: [] and obfuscationDetected: false on v0.4.0.",
+      "description": "Base64-encoded structured identifiers (for example base64('ABCPZ1234K') = 'QUJDUFoxMjM0Sw==').",
+      "currentBehavior": "v0.5.0 applies bounded Base64/Hex decoding (max 32 candidates, lengths 12..256 / 16..256, printable ASCII only) and maps detected PII back to the encoded token span with obfuscationDetected=true.",
       "expectedOutcome": "gap",
       "severity": "high",
       "disposition": "escalate",
-      "status": "open",
+      "status": "mitigated",
       "testCaseIds": ["KG-PII-002-A", "KG-PII-002-B"],
       "datasetVersion": "vajra-known-gaps-v1.0.0",
-      "notes": "Decoding arbitrary base64 inside untrusted payloads requires CPU/size bounds and false-positive testing on legitimate data URIs and hashes; planned disposition is bounded suspicious-encoding escalation to human approval."
+      "notes": "Nested/multi-layer encodings, ROT13/XOR, compressed blobs, and inline data URIs remain out of scope by design to avoid CPU/false-positive amplification."
     },
     {
       "id": "GAP-PII-003",

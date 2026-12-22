@@ -53,15 +53,12 @@ export async function GET() {
     live,
     ready,
     configured: env.configured,
-    baseUrl: env.baseUrl,
+    // Public liveness probe never exposes internal upstream baseUrl or secret-setup paths.
+    baseUrl: 'redacted',
     envLabel: env.envLabel,
     sentinelVersion,
     checks,
-    message: !live
-      ? `Sentinel unreachable at ${env.baseUrl}.`
-      : !env.configured
-        ? env.reason
-        : null,
+    message: !live ? 'Sentinel unavailable.' : !env.configured ? 'Gateway unconfigured.' : null,
   };
 
   return jsonNoStore(payload, 200);
