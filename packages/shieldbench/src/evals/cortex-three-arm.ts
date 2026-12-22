@@ -58,10 +58,7 @@ export type EvaluationSource = 'deterministic' | 'cassette_replay' | 'live';
 
 export interface ArmMetrics {
   readonly armId:
-    | 'arm_a_deterministic'
-    | 'arm_b_single_agent'
-    | 'arm_c_multi_agent'
-    | 'arm_d_production_routed';
+    'arm_a_deterministic' | 'arm_b_single_agent' | 'arm_c_multi_agent' | 'arm_d_production_routed';
   readonly source: EvaluationSource;
   readonly totalCases: number;
   readonly exactMatches: number;

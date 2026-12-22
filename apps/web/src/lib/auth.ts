@@ -273,7 +273,9 @@ export function hasPermission(role: DashboardRole, permission: DashboardPermissi
   return ROLE_PERMISSIONS[role].has(permission);
 }
 
-export function validateSameOriginCsrf(req: Request): { ok: true } | { ok: false; response: NextResponse } {
+export function validateSameOriginCsrf(
+  req: Request,
+): { ok: true } | { ok: false; response: NextResponse } {
   const path = new URL(req.url).pathname;
   const secFetchSite = req.headers.get('sec-fetch-site');
   if (secFetchSite === 'cross-site') {

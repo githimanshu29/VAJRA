@@ -64,7 +64,11 @@ export async function POST(req: Request) {
     return bffError(401, 'invalid_credentials', 'Invalid email or password.');
   }
 
-  const { token, session } = mintSessionToken(user, cfg.config.sessionSecret, cfg.config.ttlSeconds);
+  const { token, session } = mintSessionToken(
+    user,
+    cfg.config.sessionSecret,
+    cfg.config.ttlSeconds,
+  );
   const res = jsonNoStore(
     {
       user: {

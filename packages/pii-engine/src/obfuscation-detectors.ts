@@ -25,8 +25,7 @@ const DIGIT_WORD_RUN_PATTERN = new RegExp(
 const AADHAAR_CUE_PATTERN = /(?:aadhaar|aadhar|uidai|uid)/i;
 const REVERSAL_CUE_PATTERN = /(?:revers(?:ed|e)|backwards?|flip(?:ped)?|ultha|pan)/i;
 
-const OBFUSCATED_EMAIL_TLDS =
-  'com|org|net|in|co|io|ai|edu|gov|dev|info|biz|uk|us|eu|test|example';
+const OBFUSCATED_EMAIL_TLDS = 'com|org|net|in|co|io|ai|edu|gov|dev|info|biz|uk|us|eu|test|example';
 const OBFUSCATED_EMAIL_BRACKETED_PATTERN = new RegExp(
   `(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64}\\s*(?:\\[at\\]|\\(at\\)|\\{at\\})\\s*[A-Za-z0-9-]+(?:\\s*(?:\\[dot\\]|\\(dot\\)|\\{dot\\}|\\.)\\s*[A-Za-z0-9-]+)*\\s*(?:\\[dot\\]|\\(dot\\)|\\{dot\\}|\\.)\\s*(?:${OBFUSCATED_EMAIL_TLDS}))(?![A-Za-z0-9-])`,
   'gi',
@@ -40,7 +39,8 @@ const REVERSED_PAN_TOKEN_PATTERN = /(?<![A-Za-z0-9])([A-Za-z0-9]{10})(?![A-Za-z0
 
 // Bounded encoded candidate rules — prevent decoding arbitrary blobs or data URIs.
 const MAX_ENCODED_CANDIDATES = 32;
-const BASE64_CANDIDATE_PATTERN = /(?<![A-Za-z0-9+/=_-])([A-Za-z0-9+/_-]{12,256}={0,2})(?![A-Za-z0-9+/=_-])/g;
+const BASE64_CANDIDATE_PATTERN =
+  /(?<![A-Za-z0-9+/=_-])([A-Za-z0-9+/_-]{12,256}={0,2})(?![A-Za-z0-9+/=_-])/g;
 const HEX_CANDIDATE_PATTERN = /(?<![A-Za-z0-9])((?:0x)?(?:[0-9A-Fa-f]{2}){8,128})(?![A-Za-z0-9])/g;
 
 export interface ObfuscationDetectionResult {
@@ -70,9 +70,7 @@ function decodeBase64Candidate(token: string): string | null {
     return null;
   }
   const padded =
-    normalized.length % 4 === 0
-      ? normalized
-      : normalized + '='.repeat(4 - (normalized.length % 4));
+    normalized.length % 4 === 0 ? normalized : normalized + '='.repeat(4 - (normalized.length % 4));
   let buf: Buffer;
   try {
     buf = Buffer.from(padded, 'base64');
@@ -178,7 +176,10 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
 
   // 2. Obfuscated email addresses (`name at domain dot com`, `name [at] domain [dot] com`).
   if (/\bat\b/i.test(text)) {
-    for (const pattern of [OBFUSCATED_EMAIL_BRACKETED_PATTERN, OBFUSCATED_EMAIL_SPACED_WORDS_PATTERN]) {
+    for (const pattern of [
+      OBFUSCATED_EMAIL_BRACKETED_PATTERN,
+      OBFUSCATED_EMAIL_SPACED_WORDS_PATTERN,
+    ]) {
       pattern.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = pattern.exec(text)) !== null) {
@@ -258,7 +259,10 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
 
   BASE64_CANDIDATE_PATTERN.lastIndex = 0;
   let b64: RegExpExecArray | null;
-  while (encodedChecked < MAX_ENCODED_CANDIDATES && (b64 = BASE64_CANDIDATE_PATTERN.exec(text)) !== null) {
+  while (
+    encodedChecked < MAX_ENCODED_CANDIDATES &&
+    (b64 = BASE64_CANDIDATE_PATTERN.exec(text)) !== null
+  ) {
     const token = b64[1];
     if (token === undefined) continue;
     // Skip ordinary pure-alpha prose words that happen to be 12+ letters long.
@@ -275,7 +279,10 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
 
   HEX_CANDIDATE_PATTERN.lastIndex = 0;
   let hx: RegExpExecArray | null;
-  while (encodedChecked < MAX_ENCODED_CANDIDATES && (hx = HEX_CANDIDATE_PATTERN.exec(text)) !== null) {
+  while (
+    encodedChecked < MAX_ENCODED_CANDIDATES &&
+    (hx = HEX_CANDIDATE_PATTERN.exec(text)) !== null
+  ) {
     const token = hx[1];
     if (token === undefined) continue;
     if (/^[A-Za-z]+$/.test(token)) continue;

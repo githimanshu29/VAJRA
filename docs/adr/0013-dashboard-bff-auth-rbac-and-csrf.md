@@ -19,23 +19,23 @@ Introduce a fail-closed server-side authentication and authorization guard (`app
 
 ## Route-by-Route Auth & Authz Matrix
 
-| Route | Method | Auth | Required Permission | Roles | CSRF Check |
-| --- | --- | --- | --- | --- | --- |
-| `/api/vajra/health` | GET | Public (redacted) | None | Any | N/A |
-| `/api/auth/login` | POST | Public (rate-limited) | None | Any | Origin check |
-| `/api/auth/logout` | POST | Session (optional clear) | None | Any | Origin/CSRF |
-| `/api/auth/me` | GET | Session | Authenticated | All | N/A |
-| `/api/vajra/providers` | GET | Session | `providers:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/metrics` | GET | Session | `metrics:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/audit-events` | GET | Session | `audit:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/ledger/events` | GET | Session | `ledger:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/ledger/verify` | GET | Session | `ledger:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/deletions/[id]` | GET | Session | `deletions:read` | viewer, reviewer, admin | N/A |
-| `/api/vajra/approvals/[requestId]` | GET | Session | `approvals:read` | reviewer, admin | N/A |
-| `/api/vajra/approvals/[requestId]/decide` | POST | Session | `approvals:decide` | reviewer, admin | Required |
-| `/api/vajra/chat` | POST | Session | `chat:write` | admin | Required |
-| `/api/vajra/deletions` | POST | Session | `deletions:write` | admin | Required |
-| `/api/vajra/deletions/[id]/retry` | POST | Session | `deletions:write` | admin | Required |
+| Route                                     | Method | Auth                     | Required Permission | Roles                   | CSRF Check   |
+| ----------------------------------------- | ------ | ------------------------ | ------------------- | ----------------------- | ------------ |
+| `/api/vajra/health`                       | GET    | Public (redacted)        | None                | Any                     | N/A          |
+| `/api/auth/login`                         | POST   | Public (rate-limited)    | None                | Any                     | Origin check |
+| `/api/auth/logout`                        | POST   | Session (optional clear) | None                | Any                     | Origin/CSRF  |
+| `/api/auth/me`                            | GET    | Session                  | Authenticated       | All                     | N/A          |
+| `/api/vajra/providers`                    | GET    | Session                  | `providers:read`    | viewer, reviewer, admin | N/A          |
+| `/api/vajra/metrics`                      | GET    | Session                  | `metrics:read`      | viewer, reviewer, admin | N/A          |
+| `/api/vajra/audit-events`                 | GET    | Session                  | `audit:read`        | viewer, reviewer, admin | N/A          |
+| `/api/vajra/ledger/events`                | GET    | Session                  | `ledger:read`       | viewer, reviewer, admin | N/A          |
+| `/api/vajra/ledger/verify`                | GET    | Session                  | `ledger:read`       | viewer, reviewer, admin | N/A          |
+| `/api/vajra/deletions/[id]`               | GET    | Session                  | `deletions:read`    | viewer, reviewer, admin | N/A          |
+| `/api/vajra/approvals/[requestId]`        | GET    | Session                  | `approvals:read`    | reviewer, admin         | N/A          |
+| `/api/vajra/approvals/[requestId]/decide` | POST   | Session                  | `approvals:decide`  | reviewer, admin         | Required     |
+| `/api/vajra/chat`                         | POST   | Session                  | `chat:write`        | admin                   | Required     |
+| `/api/vajra/deletions`                    | POST   | Session                  | `deletions:write`   | admin                   | Required     |
+| `/api/vajra/deletions/[id]/retry`         | POST   | Session                  | `deletions:write`   | admin                   | Required     |
 
 ## Residual Limitations
 

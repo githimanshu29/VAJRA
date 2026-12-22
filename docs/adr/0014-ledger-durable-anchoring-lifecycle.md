@@ -13,4 +13,4 @@
 
 ## Known Limitation
 
-External anchoring detects tampering with **previously anchored history**. It does **not** prove events appended *between* anchor cycles by a compromised gateway are authentic, because internal hash-chain continuity remains valid until the next external anchor seals the batch.
+External anchoring detects tampering with **previously anchored history**. It does **not** prove events appended _between_ anchor cycles by a compromised gateway are authentic, because internal hash-chain continuity remains valid until the next external anchor seals the batch.

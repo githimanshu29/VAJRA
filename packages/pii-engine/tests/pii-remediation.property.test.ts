@@ -6,9 +6,7 @@ import { isActionablePiiFinding } from '@vajra/warden';
 
 const FIRST_DIGIT = fc.constantFrom('6', '7', '8', '9');
 const DIGITS = (n: number) =>
-  fc
-    .array(fc.integer({ min: 0, max: 9 }), { minLength: n, maxLength: n })
-    .map((a) => a.join(''));
+  fc.array(fc.integer({ min: 0, max: 9 }), { minLength: n, maxLength: n }).map((a) => a.join(''));
 const SEP = fc.constantFrom('.', '-', ' ');
 const UPPER = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
 

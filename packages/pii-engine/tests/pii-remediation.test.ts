@@ -42,7 +42,10 @@ describe('Stage B: Indian phone formats, multi-message & cross-role splits, obfu
     ];
     for (const text of negatives) {
       const res = inspectText(text);
-      expect(res.findings.filter((f) => f.entityType === 'IN_PHONE'), text).toEqual([]);
+      expect(
+        res.findings.filter((f) => f.entityType === 'IN_PHONE'),
+        text,
+      ).toEqual([]);
     }
   });
 
@@ -60,9 +63,10 @@ describe('Stage B: Indian phone formats, multi-message & cross-role splits, obfu
     expect(r3[0]?.result.findings.some((f) => f.entityType === 'IN_PAN')).toBe(true);
     expect(r3[1]?.result.findings.some((f) => f.entityType === 'IN_PAN')).toBe(true);
     expect(r3[2]?.result.findings.some((f) => f.entityType === 'IN_PAN')).toBe(true);
-    const redacted3 = threeSameRole.map((m, i) =>
-      redactText(m.content, (r3[i]?.result.findings ?? []).filter(isActionablePiiFinding), 'mask')
-        .redactedText,
+    const redacted3 = threeSameRole.map(
+      (m, i) =>
+        redactText(m.content, (r3[i]?.result.findings ?? []).filter(isActionablePiiFinding), 'mask')
+          .redactedText,
     );
     expect(redacted3).toEqual([
       'My PAN is [REDACTED_IN_PAN]',
@@ -105,7 +109,12 @@ describe('Stage B: Indian phone formats, multi-message & cross-role splits, obfu
       { role: 'user' as const, content: 'PZ1234K and user@example.test' },
     ];
     const rMulti = inspectChatMessages(multiUnicode);
-    expect(multiUnicode[0]?.content.slice(rMulti[0]?.result.findings[0]?.start, rMulti[0]?.result.findings[0]?.end)).toBe('ABC');
+    expect(
+      multiUnicode[0]?.content.slice(
+        rMulti[0]?.result.findings[0]?.start,
+        rMulti[0]?.result.findings[0]?.end,
+      ),
+    ).toBe('ABC');
     expect(rMulti[1]?.result.findings.some((f) => f.entityType === 'EMAIL')).toBe(true);
   });
 
@@ -137,9 +146,13 @@ describe('Stage B: Indian phone formats, multi-message & cross-role splits, obfu
 
     // 3. Reversed PAN-like: possible without cue, probable with cue.
     const revBare = inspectText('Token K4321ZPCBA observed');
-    expect(revBare.findings.find((f) => f.entityType === 'IN_PAN')?.confidenceTier).toBe('possible');
+    expect(revBare.findings.find((f) => f.entityType === 'IN_PAN')?.confidenceTier).toBe(
+      'possible',
+    );
     const revCued = inspectText('Reversed PAN K4321ZPCBA observed');
-    expect(revCued.findings.find((f) => f.entityType === 'IN_PAN')?.confidenceTier).toBe('probable');
+    expect(revCued.findings.find((f) => f.entityType === 'IN_PAN')?.confidenceTier).toBe(
+      'probable',
+    );
 
     // 4. Bounded Base64 & Hex encoded PII.
     const b64Pan = Buffer.from('ABCPZ1234K', 'utf8').toString('base64');
@@ -160,9 +173,7 @@ describe('Stage B: Indian phone formats, multi-message & cross-role splits, obfu
       inspectText('sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
         .findings,
     ).toEqual([]);
-    expect(
-      inspectText(`data:image/png;base64,${b64Pan}`).findings,
-    ).toEqual([]);
+    expect(inspectText(`data:image/png;base64,${b64Pan}`).findings).toEqual([]);
   });
 
   it('bounds latency on a 64-message conversation with cross-message scanning enabled', () => {

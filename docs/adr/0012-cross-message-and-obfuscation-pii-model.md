@@ -7,6 +7,7 @@
 ## Context
 
 Three gaps were confirmed in `@vajra/pii-engine` `v0.4.0`:
+
 1. `in_phone` rejected dotted and parenthesized Indian mobile formats (e.g., `+91.98765.43210`).
 2. `inspectChatMessages()` capped cross-message edges at `64` UTF-16 code units and inspected adjacent same-role pairs only, allowing 3-message or cross-role splits to evade detection.
 3. No bounded detectors existed for English digit words, obfuscated emails (`name at domain dot com`), reversed PAN-like tokens, or bounded Base64/Hex encoded PII.
