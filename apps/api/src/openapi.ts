@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   apiErrorResponseSchema,
+  applicationPurposesResponseSchema,
   approvalDecisionRequestSchema,
   approvalDecisionResponseSchema,
   approvalPreviewResponseSchema,
@@ -19,8 +20,11 @@ import {
   paginatedLedgerEventsResponseSchema,
   pendingApprovalResponseSchema,
   processingRequestRecordSchema,
+  providerPolicySchema,
   providersListResponseSchema,
   securityDecisionRecordSchema,
+  updateApplicationPurposesRequestSchema,
+  upsertProviderPolicyRequestSchema,
 } from '@vajra/shared-types';
 import { SERVICE_VERSION } from './app.js';
 
@@ -80,6 +84,10 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         ChatCompletionRequest: toOpenApiSchema(chatCompletionRequestSchema),
         ChatCompletionResponse: toOpenApiSchema(chatCompletionResponseSchema),
         ProvidersListResponse: toOpenApiSchema(providersListResponseSchema),
+        ProviderPolicy: toOpenApiSchema(providerPolicySchema),
+        UpsertProviderPolicyRequest: toOpenApiSchema(upsertProviderPolicyRequestSchema),
+        ApplicationPurposesResponse: toOpenApiSchema(applicationPurposesResponseSchema),
+        UpdateApplicationPurposesRequest: toOpenApiSchema(updateApplicationPurposesRequestSchema),
         IdempotentReplayResponse: toOpenApiSchema(idempotentReplayResponseSchema),
         PendingApprovalResponse: toOpenApiSchema(pendingApprovalResponseSchema),
         ApprovalPreviewResponse: toOpenApiSchema(approvalPreviewResponseSchema),
@@ -572,6 +580,143 @@ export function buildOpenApiDocument(): Record<string, unknown> {
             '403': errorResponse('API key missing deletions:write scope'),
             '404': errorResponse('Deletion job not found'),
             '503': errorResponse('Deletion service unavailable'),
+          },
+        },
+      },
+      '/v1/admin/provider-policies/{applicationId}': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Read tenant-scoped provider allowlist policy for an application',
+          'x-vajra-required-scopes': ['admin:policies:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'applicationId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Current provider policy',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProviderPolicy' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing admin:policies:read scope'),
+            '404': errorResponse('Provider policy not found'),
+            '503': errorResponse('Provider policy repository unavailable'),
+          },
+        },
+        put: {
+          tags: ['Governance'],
+          summary: 'Create or replace provider allowlist policy (requires governance_admin role)',
+          'x-vajra-required-scopes': ['admin:policies:write'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'applicationId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpsertProviderPolicyRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Updated provider policy',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProviderPolicy' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter or payload'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing admin:policies:write scope'),
+            '404': errorResponse('Application not found in authenticated tenant scope'),
+            '503': errorResponse('Privileged governance admin repository unavailable'),
+          },
+        },
+      },
+      '/v1/admin/applications/{applicationId}/purposes': {
+        get: {
+          tags: ['Governance'],
+          summary: 'Read registered processing purposes for an application',
+          'x-vajra-required-scopes': ['admin:policies:read'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'applicationId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Current registered purposes',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ApplicationPurposesResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing admin:policies:read scope'),
+            '404': errorResponse('Application not found in authenticated tenant scope'),
+            '503': errorResponse('Governance read repository unavailable'),
+          },
+        },
+        put: {
+          tags: ['Governance'],
+          summary:
+            'Replace registered processing purposes for an application (requires governance_admin role)',
+          'x-vajra-required-scopes': ['admin:policies:write'],
+          security: v1Security,
+          parameters: [
+            {
+              name: 'applicationId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateApplicationPurposesRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Updated allowed purposes (auth cache invalidated)',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ApplicationPurposesResponse' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid UUID parameter or payload'),
+            '401': errorResponse('Authentication failed'),
+            '403': errorResponse('API key missing admin:policies:write scope'),
+            '404': errorResponse('Application not found in authenticated tenant scope'),
+            '503': errorResponse('Privileged governance admin repository unavailable'),
           },
         },
       },

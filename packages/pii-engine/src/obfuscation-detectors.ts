@@ -2,7 +2,7 @@ import type { PiiFinding } from '@vajra/shared-types';
 import { PII_ENGINE_VERSION, runStructuredDetectorsOnPlainText } from './detectors.js';
 import { isValidAadhaarLike, isValidIndianPhoneDigits, isValidPan } from './validators.js';
 
-const DIGIT_WORDS: Readonly<Record<string, string>> = {
+const ENGLISH_DIGIT_WORDS: Readonly<Record<string, string>> = {
   zero: '0',
   oh: '0',
   one: '1',
@@ -16,11 +16,61 @@ const DIGIT_WORDS: Readonly<Record<string, string>> = {
   nine: '9',
 };
 
-const DIGIT_WORD_TOKEN = '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)';
+const HINDI_DIGIT_WORDS: Readonly<Record<string, string>> = {
+  shunya: '0',
+  sunya: '0',
+  ek: '1',
+  do: '2',
+  teen: '3',
+  char: '4',
+  paanch: '5',
+  panch: '5',
+  chhe: '6',
+  che: '6',
+  saat: '7',
+  aath: '8',
+  nau: '9',
+};
+
+const ALL_DIGIT_WORDS: Readonly<Record<string, string>> = {
+  ...ENGLISH_DIGIT_WORDS,
+  ...HINDI_DIGIT_WORDS,
+};
+
+const DIGIT_WORD_TOKEN =
+  '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|shunya|sunya|ek|do|teen|char|paanch|panch|chhe|che|saat|aath|nau)';
 const DIGIT_WORD_RUN_PATTERN = new RegExp(
   `(?<![A-Za-z0-9])((?:plus[\\s,-]+)?${DIGIT_WORD_TOKEN}(?:[\\s,-]+${DIGIT_WORD_TOKEN}){9,12})(?![A-Za-z0-9])`,
   'gi',
 );
+
+const PAN_WORD_CUE_PATTERN =
+  /(?:^|[^A-Za-z])(?:pan|taxpayer)(?:\s+(?:card|no|num|number|id|is|was|ends?|ending|with|last|four|4|digits?)){0,4}[\s:=#-]{0,6}$/i;
+const PARTIAL_PAN_WORDS_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9])(${DIGIT_WORD_TOKEN}(?:[\\s,-]+${DIGIT_WORD_TOKEN}){3}(?:[\\s,-]+[A-Za-z])?)(?![A-Za-z0-9])`,
+  'gi',
+);
+
+function mapValidatedDigitWords(words: readonly string[]): string | null {
+  let digits = '';
+  let hindiOnlyCount = 0;
+  let usesDo = false;
+  for (const w of words) {
+    const mapped = ALL_DIGIT_WORDS[w];
+    if (mapped === undefined) return null;
+    if (w === 'do') {
+      usesDo = true;
+    } else if (Object.hasOwn(HINDI_DIGIT_WORDS, w)) {
+      hindiOnlyCount += 1;
+    }
+    digits += mapped;
+  }
+  // Guard English verb "do": only accept "do" when accompanied by unambiguous Hindi digit words.
+  if (usesDo && hindiOnlyCount < 2) {
+    return null;
+  }
+  return digits;
+}
 
 const AADHAAR_CUE_PATTERN = /(?:aadhaar|aadhar|uidai|uid)/i;
 const REVERSAL_CUE_PATTERN = /(?:revers(?:ed|e)|backwards?|flip(?:ped)?|ultha|pan)/i;
@@ -104,11 +154,12 @@ function hasAnyWord(text: string): boolean {
 }
 
 /**
- * Bounded secondary detectors covering English digit words, obfuscated emails,
- * reversed PAN-like candidates, and bounded Base64/Hex encoded PII tokens.
+ * Bounded secondary detectors covering English/Hindi digit words, cued partial spoken
+ * PAN fragments, obfuscated emails, reversed PAN-like candidates, and bounded Base64/Hex
+ * encoded PII tokens.
  *
  * Explicit unsupported scope (documented, not falsely claimed):
- * - Non-English digit words (Hindi/regional transliterations).
+ * - Non-Hindi regional transliterated digit words and uncued arbitrary partial words.
  * - Multi-layer/nested encodings (e.g., Base64-of-Base64), compression, ROT13/XOR.
  * - Free-form data URIs or blobs >256 characters.
  */
@@ -120,8 +171,8 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
     return { findings, suspiciousEncodingDetected };
   }
 
-  // 1. English digit words (phones & 12-digit Verhoeff/cued Aadhaar-like runs).
-  if (text.length >= 30) {
+  // 1. English & Hindi/Hinglish digit words (phones & 12-digit Verhoeff/cued Aadhaar-like runs).
+  if (text.length >= 24) {
     DIGIT_WORD_RUN_PATTERN.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = DIGIT_WORD_RUN_PATTERN.exec(text)) !== null) {
@@ -134,8 +185,8 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
         .replace(/^plus[\s,-]+/, '')
         .split(/[\s,-]+/)
         .filter((w) => w.length > 0);
-      const digits = words.map((w) => DIGIT_WORDS[w] ?? '').join('');
-      if (digits.length < 10 || digits.length > 12) continue;
+      const digits = mapValidatedDigitWords(words);
+      if (digits === null || digits.length < 10 || digits.length > 12) continue;
 
       if (digits.length === 12 && /^[2-9]/.test(digits)) {
         const validAadhaar = isValidAadhaarLike(digits);
@@ -171,6 +222,37 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
           viewId: 'raw',
         });
       }
+    }
+  }
+
+  // 1b. Cued partial spoken PAN fragments (e.g. "My PAN ends with one two three four F").
+  if (/(?:pan|taxpayer)/i.test(text)) {
+    PARTIAL_PAN_WORDS_PATTERN.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = PARTIAL_PAN_WORDS_PATTERN.exec(text)) !== null) {
+      const matched = m[1];
+      if (matched === undefined) continue;
+      const start = m.index;
+      const lookback = text.slice(Math.max(0, start - 48), start);
+      if (!PAN_WORD_CUE_PATTERN.test(lookback)) continue;
+      const tokens = matched
+        .toLowerCase()
+        .split(/[\s,-]+/)
+        .filter((w) => w.length > 0);
+      const digitTokens = tokens.slice(0, 4);
+      if (mapValidatedDigitWords(digitTokens) === null) continue;
+      findings.push({
+        entityType: 'IN_PAN',
+        start,
+        end: start + matched.length,
+        confidence: 0.72,
+        confidenceTier: 'probable',
+        detectorId: 'vajra.words.in_pan_partial',
+        detectorVersion: PII_ENGINE_VERSION,
+        validationStatus: 'unknown',
+        sensitivity: 'high',
+        viewId: 'raw',
+      });
     }
   }
 

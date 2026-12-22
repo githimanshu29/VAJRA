@@ -31,7 +31,10 @@ import {
   InvalidAuditCursorError,
   MIN_PRINCIPAL_REF_SECRET_BYTES,
   type ApprovalRepository,
+  type ConsentRepository,
   type DeletionRepository,
+  type GovernancePolicyAdminRepository,
+  type GovernancePolicyReadRepository,
   type ProviderPolicyRepository,
   type SentinelRepository,
 } from '@vajra/database';
@@ -64,6 +67,8 @@ import {
   policyDecisionSchema,
   ProviderAuthorizationError,
   resolveAuthorizedProviderOrder,
+  updateApplicationPurposesRequestSchema,
+  upsertProviderPolicyRequestSchema,
   uuidParamSchema,
   type ApiErrorResponse,
   type ApprovalDecisionResponse,
@@ -71,6 +76,7 @@ import {
   type ApprovalTokenClaims,
   type ChatMessage,
   type CortexBudget,
+  type CortexConsentSummary,
   type DeletionRequestAcceptedResponse,
   type HealthLiveResponse,
   type HealthReadyResponse,
@@ -151,6 +157,13 @@ export interface SentinelLedgerOptions {
   readonly anchorSink?: ExternalAnchorSink | undefined;
 }
 
+export interface SentinelGovernanceOptions {
+  /** Read-only repository safe under `app_runtime` FORCE RLS. */
+  readonly readRepository?: GovernancePolicyReadRepository | undefined;
+  /** Privileged writer repository backed strictly by `governance_admin` (never `app_runtime`). */
+  readonly adminRepository?: GovernancePolicyAdminRepository | undefined;
+}
+
 export interface CreateAppOptions {
   readonly logger: Logger;
   readonly provider?: LlmProvider | undefined;
@@ -161,6 +174,8 @@ export interface CreateAppOptions {
    * without a repository when `allowUnauthenticatedForTests: true`.
    */
   readonly providerPolicies?: ProviderPolicyRepository | undefined;
+  readonly governance?: SentinelGovernanceOptions | undefined;
+  readonly consentRepository?: ConsentRepository | undefined;
   readonly policyEngine?: PolicyEngine | undefined;
   readonly bodyLimit?: string | undefined;
   readonly trustProxy?: boolean | number | undefined;
@@ -274,6 +289,8 @@ export function createApp(options: CreateAppOptions): Express {
   const logger = options.logger;
   const provider = options.provider ?? createUnconfiguredProvider();
   const providerPolicies = options.providerPolicies;
+  const governance = options.governance;
+  const consentRepository = options.consentRepository;
   const policyEngine = options.policyEngine ?? phase2PolicyEngine;
   const bodyLimit = options.bodyLimit ?? '100kb';
   const readinessChecks = options.readinessChecks ?? {};
@@ -1067,6 +1084,37 @@ export function createApp(options: CreateAppOptions): Express {
     ) {
       const tenantIdForCortex = auth?.tenantId ?? '00000000-0000-4000-8000-000000000000';
       const cortexRequestId = persistedRequestId ?? requestId;
+      let resolvedConsentSummary: CortexConsentSummary | undefined;
+      let consentLookupFailed = false;
+      if (
+        consentRepository !== undefined &&
+        dataPrincipalRef !== undefined &&
+        requestedPurpose !== undefined
+      ) {
+        try {
+          resolvedConsentSummary = await consentRepository.lookupConsentSummary({
+            tenantId: tenantIdForCortex,
+            dataPrincipalRef,
+            purpose: requestedPurpose,
+          });
+        } catch (err) {
+          consentLookupFailed = true;
+          logger.error(
+            {
+              requestId,
+              tenantId: tenantIdForCortex,
+              errorName: err instanceof Error ? err.name : 'UnknownError',
+            },
+            'consent_lookup_failed_closed',
+          );
+          resolvedConsentSummary = {
+            hasActiveConsent: false,
+            consentStatus: 'missing',
+            purpose: requestedPurpose,
+            source: 'structured_db',
+          };
+        }
+      }
       const sanitizedState = sanitizeCortexState({
         tenantId: tenantIdForCortex,
         requestId: cortexRequestId,
@@ -1074,10 +1122,48 @@ export function createApp(options: CreateAppOptions): Express {
         dataPrincipalRef: dataPrincipalRef ?? null,
         inspections: inspectionResults,
         decision,
+        ...(resolvedConsentSummary !== undefined ? { consentSummary: resolvedConsentSummary } : {}),
       });
+      if (consentLookupFailed) {
+        const escalated = maxRestriction(decision.decision, ['REQUIRE_HUMAN_APPROVAL']);
+        decision = {
+          ...decision,
+          decision: escalated,
+          ruleIds: decision.ruleIds.includes('VAJRA-P4-CONSENT-FAILCLOSED-001')
+            ? decision.ruleIds
+            : [...decision.ruleIds, 'VAJRA-P4-CONSENT-FAILCLOSED-001'],
+          reasonCode: 'consent_lookup_unavailable',
+        };
+      }
       const defaultHandlers: CortexToolHandlers = {
         searchLexicon: () => Promise.resolve([]),
-        lookupConsent: () => Promise.resolve(sanitizedState.consentSummary),
+        lookupConsent: async (input) => {
+          if (consentRepository === undefined) {
+            return sanitizedState.consentSummary;
+          }
+          try {
+            return await consentRepository.lookupConsentSummary({
+              tenantId: input.tenantId,
+              dataPrincipalRef: input.dataPrincipalRef,
+              purpose: input.purpose,
+            });
+          } catch (err) {
+            logger.error(
+              {
+                requestId,
+                tenantId: input.tenantId,
+                errorName: err instanceof Error ? err.name : 'UnknownError',
+              },
+              'cortex_consent_tool_failed_closed',
+            );
+            return {
+              hasActiveConsent: false,
+              consentStatus: 'missing',
+              purpose: input.purpose,
+              source: 'structured_db',
+            };
+          }
+        },
       };
       const toolGateway = createCortexToolGateway({
         tenantId: tenantIdForCortex,
@@ -2640,6 +2726,310 @@ export function createApp(options: CreateAppOptions): Express {
         return;
       }
       res.status(200).json(job);
+    },
+  );
+
+  app.get(
+    '/v1/admin/provider-policies/:applicationId',
+    createScopeGuard(['admin:policies:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const reader = governance?.readRepository ?? providerPolicies;
+      if (reader === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'provider_policy_unavailable',
+            type: 'service_unavailable',
+            message: 'Provider policy repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedAppId = uuidParamSchema.safeParse(req.params['applicationId']);
+      if (!parsedAppId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_application_id',
+            type: 'invalid_request_error',
+            message: 'Application ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const policy = await reader.getProviderPolicy(auth.tenantId, parsedAppId.data);
+      if (policy === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Provider policy not found for this application.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      res.status(200).json(policy);
+    },
+  );
+
+  app.put(
+    '/v1/admin/provider-policies/:applicationId',
+    createScopeGuard(['admin:policies:write'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (governance?.adminRepository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'governance_admin_unavailable',
+            type: 'service_unavailable',
+            message:
+              'Privileged governance admin repository is not configured; policy write failed closed.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedAppId = uuidParamSchema.safeParse(req.params['applicationId']);
+      if (!parsedAppId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_application_id',
+            type: 'invalid_request_error',
+            message: 'Application ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedBody = upsertProviderPolicyRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request',
+            type: 'invalid_request_error',
+            message: 'Provider policy payload failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedBody.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const updated = await governance.adminRepository.upsertProviderPolicy({
+        tenantId: auth.tenantId,
+        applicationId: parsedAppId.data,
+        allowedProviders: parsedBody.data.allowedProviders,
+        allowedFallbackProviders: parsedBody.data.allowedFallbackProviders,
+        policyVersion: parsedBody.data.policyVersion,
+        enabled: parsedBody.data.enabled,
+      });
+      if (updated === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Application not found in authenticated tenant scope.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (ledger !== undefined) {
+        await ledger.repository.appendEvent({
+          tenantId: auth.tenantId,
+          requestId: null,
+          correlationId: requestId,
+          traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+          eventType: 'governance.provider_policy_updated',
+          outcome: updated.enabled ? 'enabled' : 'disabled',
+          actorType: 'api_key',
+          actorId: auth.apiKeyId,
+          policyVersion: updated.policyVersion,
+          metadata: {
+            applicationId: updated.applicationId,
+            allowedProviderCount: updated.allowedProviders.length,
+            allowedFallbackCount: updated.allowedFallbackProviders.length,
+            enabled: updated.enabled,
+          },
+        });
+      }
+      res.status(200).json(updated);
+    },
+  );
+
+  app.get(
+    '/v1/admin/applications/:applicationId/purposes',
+    createScopeGuard(['admin:policies:read'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (governance?.readRepository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'governance_read_unavailable',
+            type: 'service_unavailable',
+            message: 'Governance read repository is not configured.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedAppId = uuidParamSchema.safeParse(req.params['applicationId']);
+      if (!parsedAppId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_application_id',
+            type: 'invalid_request_error',
+            message: 'Application ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const record = await governance.readRepository.getApplicationPurposes(
+        auth.tenantId,
+        parsedAppId.data,
+      );
+      if (record === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Application not found in authenticated tenant scope.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      res.status(200).json(record);
+    },
+  );
+
+  app.put(
+    '/v1/admin/applications/:applicationId/purposes',
+    createScopeGuard(['admin:policies:write'], getRequestId),
+    async (req: Request, res: Response) => {
+      const requestId = getRequestId(res);
+      const auth = getAuthContext(res);
+      if (auth === undefined) {
+        res.status(401).json({
+          error: {
+            code: 'invalid_api_key',
+            type: 'authentication_error',
+            message: 'Valid API key credentials are required.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      if (governance?.adminRepository === undefined) {
+        res.status(503).json({
+          error: {
+            code: 'governance_admin_unavailable',
+            type: 'service_unavailable',
+            message:
+              'Privileged governance admin repository is not configured; purpose update failed closed.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedAppId = uuidParamSchema.safeParse(req.params['applicationId']);
+      if (!parsedAppId.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_application_id',
+            type: 'invalid_request_error',
+            message: 'Application ID must be a valid UUID.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const parsedBody = updateApplicationPurposesRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: {
+            code: 'invalid_request',
+            type: 'invalid_request_error',
+            message: 'Application purposes payload failed schema validation.',
+            requestId,
+            issues: formatSafeZodIssues(parsedBody.error),
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      const updated = await governance.adminRepository.updateApplicationPurposes({
+        tenantId: auth.tenantId,
+        applicationId: parsedAppId.data,
+        allowedPurposes: parsedBody.data.allowedPurposes,
+      });
+      if (updated === null) {
+        res.status(404).json({
+          error: {
+            code: 'not_found',
+            type: 'not_found',
+            message: 'Application not found in authenticated tenant scope.',
+            requestId,
+          },
+        } satisfies ApiErrorResponse);
+        return;
+      }
+      // Clear verified API-key cache immediately so removed purposes are rejected right away.
+      options.auth?.cache?.clear();
+      if (ledger !== undefined) {
+        await ledger.repository.appendEvent({
+          tenantId: auth.tenantId,
+          requestId: null,
+          correlationId: requestId,
+          traceId: typeof res.locals['traceId'] === 'string' ? res.locals['traceId'] : null,
+          eventType: 'governance.application_purposes_updated',
+          outcome: 'updated',
+          actorType: 'api_key',
+          actorId: auth.apiKeyId,
+          metadata: {
+            applicationId: updated.applicationId,
+            allowedPurposeCount: updated.allowedPurposes.length,
+          },
+        });
+      }
+      res.status(200).json(updated);
     },
   );
 

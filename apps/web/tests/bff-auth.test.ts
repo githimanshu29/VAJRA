@@ -12,6 +12,7 @@ import {
   resetAuthStateForTests,
   revokeSession,
   SESSION_COOKIE_NAME,
+  verifyDashboardPassword,
   type DashboardUser,
 } from '@/lib/auth';
 
@@ -62,6 +63,20 @@ describe('Dashboard BFF authentication, RBAC, tenant binding, and CSRF controls'
     const res = authorizeBffRequest(req, { permission: 'providers:read', rawEnv: {} });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.response.status).toBe(503);
+  });
+
+  it('emits dotenv-expand-safe scrypt: hashes while staying compatible with legacy scrypt$ hashes', () => {
+    const hashed = hashDashboardPassword('synthetic-pw-check');
+    expect(hashed).toMatch(/^scrypt:[a-f0-9]{32}:[a-f0-9]{64}$/);
+    expect(verifyDashboardPassword('synthetic-pw-check', hashed)).toBe(true);
+    expect(verifyDashboardPassword('wrong-pw', hashed)).toBe(false);
+
+    const legacy = hashed.replace(/:/g, '$');
+    expect(verifyDashboardPassword('synthetic-pw-check', legacy)).toBe(true);
+    expect(verifyDashboardPassword('wrong-pw', legacy)).toBe(false);
+    // Reject mixed delimiters.
+    const mixed = hashed.replace(':', '$');
+    expect(verifyDashboardPassword('synthetic-pw-check', mixed)).toBe(false);
   });
 
   it('rejects unauthenticated, tampered, expired, and revoked sessions with 401', () => {

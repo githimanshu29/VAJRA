@@ -480,7 +480,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(19);
+    expect(secondRun.skipped).toHaveLength(22);
 
     await expect(
       bootstrapDatabase({
@@ -646,5 +646,71 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
         ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
+
+    // Migrations 019-021: app_runtime remains SELECT-only on provider_policies; governance_admin
+    // is strictly tenant-scoped via FORCE RLS and cannot access api_keys or ledger_events.
+    await expect(
+      withTenantTransaction(appPool, TENANT_A, ({ client }) =>
+        client.query(
+          `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, policy_version)
+           VALUES ($1, $2, ARRAY['groq'], 'rogue');`,
+          [TENANT_A, APP_A],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    const govPassword = crypto.randomBytes(16).toString('hex');
+    await adminPool.query(`ALTER ROLE governance_admin WITH LOGIN PASSWORD '${govPassword}';`);
+    const govUrl = new URL(container.getConnectionUri());
+    govUrl.username = 'governance_admin';
+    govUrl.password = govPassword;
+    const govPool = new Pool({ connectionString: govUrl.toString(), max: 2 });
+    try {
+      // Can upsert own tenant's provider_policies & update allowed_purposes.
+      await withTenantTransaction(govPool, TENANT_A, async ({ client }) => {
+        const up = await client.query<{ policy_version: string }>(
+          `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, allowed_fallback_providers, policy_version, enabled)
+           VALUES ($1, $2, ARRAY['groq'], ARRAY['gemini'], 'gov-v1', true)
+           ON CONFLICT (tenant_id, application_id) DO UPDATE SET policy_version = EXCLUDED.policy_version
+           RETURNING policy_version;`,
+          [TENANT_A, APP_A],
+        );
+        expect(up.rows[0]?.policy_version).toBe('gov-v1');
+
+        const purp = await client.query<{ allowed_purposes: string[] }>(
+          `UPDATE public.applications SET allowed_purposes = ARRAY['kyc_support'] WHERE id = $1 RETURNING allowed_purposes;`,
+          [APP_A],
+        );
+        expect(purp.rows[0]?.allowed_purposes).toEqual(['kyc_support']);
+
+        // Cannot modify Tenant B's application (RLS hides it -> 0 rows updated).
+        const cross = await client.query(
+          `UPDATE public.applications SET allowed_purposes = ARRAY['hacked'] WHERE id = $1 RETURNING id;`,
+          [APP_B],
+        );
+        expect(cross.rows).toHaveLength(0);
+      });
+
+      // Cannot insert Tenant B policy under Tenant A context (42501 RLS WITH CHECK).
+      await expect(
+        withTenantTransaction(govPool, TENANT_A, ({ client }) =>
+          client.query(
+            `INSERT INTO public.provider_policies (tenant_id, application_id, allowed_providers, policy_version)
+             VALUES ($1, $2, ARRAY['groq'], 'cross-v1');`,
+            [TENANT_B, APP_B],
+          ),
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+
+      // Zero access to api_keys or ledger_events.
+      await expect(govPool.query('SELECT count(*) FROM public.api_keys;')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(
+        govPool.query('SELECT count(*) FROM public.ledger_events;'),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await govPool.end();
+    }
   });
 });

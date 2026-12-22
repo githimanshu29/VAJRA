@@ -1,11 +1,13 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState, type SubmitEvent } from 'react';
 import { NoticeBanner } from '@/components/notice-banner';
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +30,9 @@ export default function LoginPage() {
         setError(json?.error?.message ?? 'Sign-in failed.');
         return;
       }
-      router.push('/desk');
+      // Drop any stale cached `vajra-auth-me: null` from the pre-login redirect.
+      queryClient.clear();
+      router.replace('/desk');
       router.refresh();
     } catch {
       setError('Could not reach dashboard authentication endpoint.');

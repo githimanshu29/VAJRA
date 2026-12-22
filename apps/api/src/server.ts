@@ -16,7 +16,10 @@ import {
 import {
   createDbPool,
   createPostgresApprovalRepository,
+  createPostgresConsentRepository,
   createPostgresDeletionRepository,
+  createPostgresGovernanceAdminRepository,
+  createPostgresGovernancePolicyReadRepository,
   createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
 } from '@vajra/database';
@@ -58,6 +61,11 @@ const logger = createLogger({
 const pool =
   env.DATABASE_URL !== undefined
     ? createDbPool({ connectionString: env.DATABASE_URL, max: env.DB_POOL_MAX })
+    : undefined;
+
+const governanceAdminPool =
+  env.GOVERNANCE_ADMIN_DATABASE_URL !== undefined
+    ? createDbPool({ connectionString: env.GOVERNANCE_ADMIN_DATABASE_URL, max: 2 })
     : undefined;
 
 const authCache =
@@ -192,6 +200,13 @@ const app = createApp({
           ...(authCache !== undefined ? { cache: authCache } : {}),
         },
         providerPolicies: createPostgresProviderPolicyRepository(pool),
+        consentRepository: createPostgresConsentRepository(pool),
+        governance: {
+          readRepository: createPostgresGovernancePolicyReadRepository(pool),
+          ...(governanceAdminPool !== undefined
+            ? { adminRepository: createPostgresGovernanceAdminRepository(governanceAdminPool) }
+            : {}),
+        },
         repository: createPostgresSentinelRepository(pool),
         approvals: {
           repository: createPostgresApprovalRepository(pool),
@@ -251,6 +266,9 @@ function shutdown(signal: string): void {
     const cleanupTasks: Promise<unknown>[] = [inspectionPool.close()];
     if (pool !== undefined) {
       cleanupTasks.push(pool.end());
+    }
+    if (governanceAdminPool !== undefined) {
+      cleanupTasks.push(governanceAdminPool.end());
     }
     Promise.all(cleanupTasks).then(finish, (poolErr: unknown) => {
       logger.error(

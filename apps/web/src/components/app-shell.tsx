@@ -72,7 +72,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     },
     enabled: !isLoginPage,
     retry: false,
-    staleTime: 30_000,
+    staleTime: 0,
   });
 
   useEffect(() => {
