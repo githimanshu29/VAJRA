@@ -103,7 +103,52 @@ describe('PII normalization branch & boundary coverage', () => {
     const leadingCombining = buildInspectionViews('\u0301e\u0301 😀 \u2014');
     const nfkc = leadingCombining.views.find((v) => v.id === 'nfkc');
     expect(nfkc?.text).toContain('é');
+    expect(nfkc?.text.startsWith('\u0301')).toBe(true);
+    expect(nfkc?.offsets[0]).toEqual({ start: 0, end: 1 });
     expect(leadingCombining.obfuscationDetected).toBe(false);
+
+    // Surrogate-pair raw view offsets span 2 UTF-16 code units cleanly.
+    const emojiRaw = buildInspectionViews('😀x').views[0];
+    expect(emojiRaw?.id).toBe('raw');
+    expect(emojiRaw?.offsets).toEqual([
+      { start: 0, end: 2 },
+      { start: 0, end: 2 },
+      { start: 2, end: 3 },
+    ]);
+
+    // ASCII prefix immediately before combining cluster (ae\u0301 -> aé) preserves exact spans.
+    const aeNfkc = buildInspectionViews('ae\u0301').views.find((v) => v.id === 'nfkc');
+    expect(aeNfkc?.text).toBe('aé');
+    expect(aeNfkc?.offsets).toEqual([
+      { start: 0, end: 1 },
+      { start: 1, end: 3 },
+    ]);
+
+    // NBSP (0x00A0) is already folded to space by NFKC, so no duplicate confusable_folded view is appended.
+    const nbspOnly = buildCompactInspectionViews('a\u00A0b');
+    expect(nbspOnly.views.map((v) => v.id)).toEqual(['raw', 'nfkc']);
+    expect(nbspOnly.views[1]?.text).toBe('a b');
+    expect(nbspOnly.obfuscationDetected).toBe(false);
+
+    // Soft hyphen (0x00AD) produces zero_width_stripped view text with original offsets.
+    const softHyphen = buildCompactInspectionViews('a\u00ADb');
+    const zwView = softHyphen.views.find((v) => v.id === 'zero_width_stripped');
+    expect(zwView?.text).toBe('ab');
+    expect(zwView?.offsets).toEqual([
+      { start: 0, end: 1 },
+      { start: 2, end: 3 },
+    ]);
+
+    // Multiple kept ASCII chars before a homoglyph keep keepStart anchored at index 0.
+    const multiKeep = buildCompactInspectionViews('ab\u0410c');
+    const cfView = multiKeep.views.find((v) => v.id === 'confusable_folded');
+    expect(cfView?.text).toBe('abAc');
+    expect(cfView?.offsets).toEqual([
+      { start: 0, end: 1 },
+      { start: 1, end: 2 },
+      { start: 2, end: 3 },
+      { start: 3, end: 4 },
+    ]);
   });
 
   it('throws RangeError on invalid mapViewSpanToOriginal bounds', () => {
@@ -119,9 +164,12 @@ describe('PII normalization branch & boundary coverage', () => {
     }).toThrow(RangeError);
     expect(() => {
       mapViewSpanToOriginal(view, 0, 99);
-    }).toThrow(RangeError);
+    }).toThrow(/out of bounds for length 5/);
     expect(() => {
       mapViewSpanToOriginal(view, 0.5, 2);
     }).toThrow(RangeError);
+    expect(() => {
+      mapViewSpanToOriginal({ id: 'nfkc', text: 'ab', offsets: [] }, 0, 2);
+    }).toThrow(/Invalid view offset range \[0, 2\) for nfkc/);
   });
 });

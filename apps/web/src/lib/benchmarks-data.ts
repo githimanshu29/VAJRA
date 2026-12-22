@@ -112,9 +112,15 @@ function repoRoot(): string {
   return path.resolve(process.cwd(), '..', '..');
 }
 
-async function readJsonSafe<T>(relativePath: string): Promise<T | null> {
+async function readJsonSafe<T>(
+  relativePath:
+    | 'docs/baselines/pre-redforge-manifest.json'
+    | 'docs/benchmark-reports/baselines/redforge-baseline.json'
+    | 'docs/security/known-gaps.json',
+): Promise<T | null> {
   try {
-    const content = await fs.readFile(path.join(repoRoot(), relativePath), 'utf8');
+    const filePath = path.join(/* turbopackIgnore: true */ repoRoot(), relativePath);
+    const content = await fs.readFile(filePath, 'utf8');
     return JSON.parse(content) as T;
   } catch {
     return null;
