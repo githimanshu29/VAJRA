@@ -1,5 +1,26 @@
+import path from 'node:path';
 import { createDbPool } from '../client.js';
 import { bootstrapDatabase } from '../migrations.js';
+
+function loadDotEnvIfPresent(): void {
+  const candidates = [
+    path.resolve(process.cwd(), '.env'),
+    path.resolve(import.meta.dirname, '../../../../.env'),
+  ];
+  for (const envPath of candidates) {
+    try {
+      process.loadEnvFile(envPath);
+      return;
+    } catch (err) {
+      if (typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT') {
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+loadDotEnvIfPresent();
 
 const migrationUrl = process.env['MIGRATION_DATABASE_URL'];
 if (migrationUrl === undefined || migrationUrl.trim().length === 0) {
