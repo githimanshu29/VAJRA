@@ -158,7 +158,7 @@ export default function DeskPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           request: {
-            model: 'vajra-gateway',
+            model: 'auto',
             messages: [{ role: 'user', content: prompt }],
             metadata: {
               purpose,
