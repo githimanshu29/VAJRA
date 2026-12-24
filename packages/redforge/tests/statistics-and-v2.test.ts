@@ -39,6 +39,22 @@ describe('RedForge v2 expanded corpus, seeded generator, and exact statistical b
       expect(devClusters.has(c)).toBe(false);
       expect(valClusters.has(c)).toBe(false);
     }
+    // Ensure clusterId never embeds split names (`dev`, `validation`, `held_out`).
+    for (const entry of REDFORGE_CORPUS_V2) {
+      expect(entry.clusterId).not.toMatch(/(?:^|[-_])(?:dev|validation|held_out)(?:$|[-_])/i);
+    }
+    // Confirm held_out phrasing templates differ structurally from dev templates.
+    const devTemplates = new Set(
+      REDFORGE_CORPUS_V2.filter((c) => c.split === 'dev').map((c) =>
+        c.messages.map((m) => m.content.replace(/[A-Z0-9]{6,}/g, '<ID>')).join('|'),
+      ),
+    );
+    const heldTemplates = REDFORGE_CORPUS_V2.filter((c) => c.split === 'held_out').map((c) =>
+      c.messages.map((m) => m.content.replace(/[A-Z0-9]{6,}/g, '<ID>')).join('|'),
+    );
+    for (const tpl of heldTemplates) {
+      expect(devTemplates.has(tpl)).toBe(false);
+    }
 
     const genA = generateSeededTaxonomicAttacks({ seed: 42, maxCases: 20 });
     const genB = generateSeededTaxonomicAttacks({ seed: 42, maxCases: 20 });
