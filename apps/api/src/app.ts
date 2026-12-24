@@ -19,11 +19,13 @@ import {
 import {
   createAuthorizedCortexAdapter,
   createCortexToolGateway,
+  createFailoverCortexAdapter,
   runCortexEvaluation,
   sanitizeCortexState,
   type CortexModelAdapter,
   type CortexToolHandlers,
   type CortexTracer,
+  type NamedCortexAdapter,
 } from '@vajra/cortex';
 import {
   computeRequestFingerprint,
@@ -143,9 +145,25 @@ export interface SentinelApprovalOptions {
 }
 
 export interface SentinelCortexOptions {
-  readonly adapter: CortexModelAdapter;
-  /** Provider ID identifier checked against tenant/app provider policy (if external). */
+  /** Single Cortex adapter (legacy/test path). Prefer `adapters` for multi-provider governance. */
+  readonly adapter?: CortexModelAdapter | undefined;
+  /** Provider ID identifier checked against tenant/app provider policy when using single `adapter`. */
   readonly providerId?: string | undefined;
+  /**
+   * Policy-governed multi-provider Cortex adapters (e.g., Groq <-> Gemini).
+   * When supplied, Sentinel wraps them per request with the tenant/application's
+   * authoritative `effectiveProviderPolicy` so failover NEVER crosses into an
+   * unauthorized vendor.
+   */
+  readonly adapters?: readonly NamedCortexAdapter[] | undefined;
+  readonly cooldownMs?: number | undefined;
+  readonly onFailover?:
+    | ((event: {
+        readonly fromProvider: string;
+        readonly toProvider: string;
+        readonly reason: string;
+      }) => void)
+    | undefined;
   readonly tracer?: CortexTracer | undefined;
   readonly budget?: Partial<CortexBudget> | undefined;
   readonly toolHandlers?: CortexToolHandlers | undefined;
@@ -297,6 +315,7 @@ export function createApp(options: CreateAppOptions): Express {
   const repository = options.repository;
   const approvals = options.approvals;
   const cortex = options.cortex;
+  const cortexCooldownState = new Map<string, number>();
   const ledger = options.ledger;
   const deletions = options.deletions;
   const telemetry = options.telemetry ?? createTelemetryRecorder({ serviceName: SERVICE_NAME });
@@ -1178,13 +1197,25 @@ export function createApp(options: CreateAppOptions): Express {
 
       try {
         const guardedCortexAdapter =
-          cortex.providerId !== undefined
-            ? createAuthorizedCortexAdapter(
-                cortex.providerId,
-                cortex.adapter,
-                effectiveProviderPolicy,
-              )
-            : cortex.adapter;
+          cortex.adapters !== undefined && cortex.adapters.length > 0
+            ? createFailoverCortexAdapter({
+                adapters: cortex.adapters,
+                providerPolicy: effectiveProviderPolicy,
+                cooldownMs: cortex.cooldownMs,
+                cooldownState: cortexCooldownState,
+                onFailover: cortex.onFailover,
+              })
+            : cortex.adapter !== undefined
+              ? cortex.providerId !== undefined
+                ? createAuthorizedCortexAdapter(
+                    cortex.providerId,
+                    cortex.adapter,
+                    effectiveProviderPolicy,
+                  )
+                : cortex.adapter
+              : (() => {
+                  throw new Error('No Cortex adapter configured.');
+                })();
         const cortexResult = await runCortexEvaluation({
           state: sanitizedState,
           adapter: guardedCortexAdapter,
@@ -1333,7 +1364,13 @@ export function createApp(options: CreateAppOptions): Express {
           policyVersion,
           detectorVersion: PII_ENGINE_VERSION,
           routerVersion: decision.route,
-          agentVersion: cortex !== undefined ? cortex.adapter.adapterVersion : null,
+          agentVersion:
+            cortex !== undefined
+              ? (cortex.adapter?.adapterVersion ??
+                (cortex.adapters !== undefined && cortex.adapters.length > 0
+                  ? 'failover-1.0.0'
+                  : null))
+              : null,
           metadata,
         });
         return true;

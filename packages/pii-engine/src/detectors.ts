@@ -15,7 +15,14 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.6.0';
+export const PII_ENGINE_VERSION = '0.7.0';
+
+const UUID_PREFIX_BEFORE_NODE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-$/i;
+
+function isInsideUuidTrailingNode(text: string, viewStart: number): boolean {
+  if (viewStart < 24) return false;
+  return UUID_PREFIX_BEFORE_NODE.test(text.slice(viewStart - 24, viewStart));
+}
 
 function stripAllowedSeparators(value: string): string {
   return value.replace(/[ \t\u00A0-]+/g, '');
@@ -136,10 +143,10 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_pan',
     entityType: 'IN_PAN',
     sensitivity: 'high',
-    // Flat linear patterns: contiguous/segment-spaced (5-4-1) OR single-char spaced (no nested quantifiers).
-    // Trailing (?!-[A-Za-z]) prevents prose like "alpha 2026 x-ray" from matching.
+    // Flat linear pattern supporting contiguous, segment-spaced, arbitrary grouped, or dashed PAN
+    // (no nested quantifiers). Trailing (?!-[A-Za-z]) prevents prose like "alpha 2026 x-ray" matching.
     pattern:
-      /(?<![A-Za-z0-9])([A-Za-z]{5}[ \t-]{0,2}\d{4}[ \t-]{0,2}[A-Za-z]|(?:[A-Za-z][ \t-]){4}[A-Za-z][ \t-](?:\d[ \t-]){3}\d[ \t-][A-Za-z])(?![A-Za-z0-9])(?!-[A-Za-z])/gi,
+      /(?<![A-Za-z0-9])([A-Za-z](?:[ \t-]?[A-Za-z]){4}[ \t-]{0,2}\d(?:[ \t-]?\d){3}[ \t-]{0,2}[A-Za-z])(?![A-Za-z0-9])(?!-[A-Za-z])/gi,
     requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) => {
@@ -160,7 +167,8 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_aadhaar',
     entityType: 'IN_AADHAAR',
     sensitivity: 'restricted',
-    pattern: /(?<!\d)([2-9]\d{3}(?:[\s-]\d{4}){2}|[2-9]\d{11})(?!\d)/g,
+    // Supports contiguous 12-digit, 4-4-4, 4-8, and 8-4 groupings (excl. RFC-4122 UUID trailing nodes).
+    pattern: /(?<!\d)([2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4})(?!\d)/g,
     requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) =>
@@ -197,7 +205,7 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     sensitivity: 'restricted',
     // Require nearby banking cue word (incl. Hinglish "khata") to curb order-ID false positives.
     pattern:
-      /(?<![A-Za-z])(?:account|acct|a\/c|acc(?:\s*no)?|bank\s*(?:account|acc|a\/c|no)|khata)(?:\s*(?:number|no|num|#))?[\s:=#-]{0,6}(\d{9,18})(?!\d)/gi,
+      /(?<![A-Za-z])(?:account|acct|a\/c|acc(?:\s*no)?|bank\s*(?:account|acc|a\/c|no)|khata)(?:\s*(?:number|no|num|#))?(?:\s+(?:is|was))?[\s:=#(>-]{0,8}(\d{9,18})(?!\d)/gi,
     requires: 'digit',
     captureGroup: 1,
     evaluate: () => ({
@@ -240,10 +248,11 @@ const STRUCTURED_DETECTORS: readonly DetectorSpec[] = [
     detectorId: 'vajra.regex.in_phone',
     entityType: 'IN_PHONE',
     sensitivity: 'high',
-    // Supports +91 / (+91) / 91 / (91) / 0 prefixes with space, hyphen, or dot separators.
+    // Supports +91 / (+91) / 91 / (91) / 0 prefixes and arbitrary space/hyphen/dot groupings
+    // (incl. 2-3-3-2, 3-2-3-2, 2-2-2-2-2, +91.98765.43210) in linear time.
     // Strict digit/dot lookarounds prevent matching versions, IPv4s, or longer numeric strings.
     pattern:
-      /(?<![A-Za-z0-9.])((?:(?:\(\+91\)|\(91\)|\+?91)[\s.-]?|0)?(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]\d{3}[\s.-]\d{4}|[6-9]\d{9}))(?![A-Za-z0-9]|\.\d)/g,
+      /(?<![A-Za-z0-9.])((?:(?:\(\+91\)|\(91\)|\+?91)[\s.-]?|0)?[6-9](?:[ \t.-]?\d){9})(?![A-Za-z0-9]|\.\d)/g,
     requires: 'digit',
     captureGroup: 1,
     evaluate: (matched, hasCue) =>
@@ -304,6 +313,9 @@ export function runDetectorsOnView(view: InspectionView): PiiFinding[] {
         continue;
       }
       const viewStart = findCaptureStart(match, captured);
+      if (detector.entityType === 'IN_AADHAAR' && isInsideUuidTrailingNode(text, viewStart)) {
+        continue;
+      }
       const viewEnd = viewStart + captured.length;
       const originalSpan = mapViewSpanToOriginal(view, viewStart, viewEnd);
       const hasCue = hasContextCueBefore(text, viewStart, detector.entityType);

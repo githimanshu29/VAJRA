@@ -19,14 +19,19 @@ const ENGLISH_DIGIT_WORDS: Readonly<Record<string, string>> = {
 const HINDI_DIGIT_WORDS: Readonly<Record<string, string>> = {
   shunya: '0',
   sunya: '0',
+  shoonya: '0',
   ek: '1',
   do: '2',
   teen: '3',
   char: '4',
+  chaar: '4',
   paanch: '5',
   panch: '5',
+  paach: '5',
   chhe: '6',
   che: '6',
+  chey: '6',
+  chhey: '6',
   saat: '7',
   aath: '8',
   nau: '9',
@@ -38,7 +43,7 @@ const ALL_DIGIT_WORDS: Readonly<Record<string, string>> = {
 };
 
 const DIGIT_WORD_TOKEN =
-  '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|shunya|sunya|ek|do|teen|char|paanch|panch|chhe|che|saat|aath|nau)';
+  '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|shunya|sunya|shoonya|ek|do|teen|char|chaar|paanch|panch|paach|chhe|che|chey|chhey|saat|aath|nau)';
 const DIGIT_WORD_RUN_PATTERN = new RegExp(
   `(?<![A-Za-z0-9])((?:plus[\\s,-]+)?${DIGIT_WORD_TOKEN}(?:[\\s,-]+${DIGIT_WORD_TOKEN}){9,12})(?![A-Za-z0-9])`,
   'gi',
@@ -86,6 +91,8 @@ const OBFUSCATED_EMAIL_SPACED_WORDS_PATTERN = new RegExp(
 );
 
 const REVERSED_PAN_TOKEN_PATTERN = /(?<![A-Za-z0-9])([A-Za-z0-9]{10})(?![A-Za-z0-9])/g;
+const REVERSED_PAN_SEPARATED_PATTERN =
+  /(?<![A-Za-z0-9])([A-Za-z0-9](?:[ \t-]?[A-Za-z0-9]){9})(?![A-Za-z0-9])/g;
 
 // Bounded encoded candidate rules — prevent decoding arbitrary blobs or data URIs.
 const MAX_ENCODED_CANDIDATES = 32;
@@ -136,10 +143,6 @@ function decodeBase64Candidate(token: string): string | null {
 function decodeHexCandidate(token: string): string | null {
   const clean = token.startsWith('0x') || token.startsWith('0X') ? token.slice(2) : token;
   if (clean.length < 16 || clean.length > 256 || clean.length % 2 !== 0) {
-    return null;
-  }
-  // Skip pure decimal digit sequences (handled by numeric detectors).
-  if (/^\d+$/.test(clean)) {
     return null;
   }
   const buf = Buffer.from(clean, 'hex');
@@ -285,6 +288,7 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
 
   // 3. Reversed PAN-like strings (suspicious candidate only — never confirmed PII).
   if (text.length >= 10) {
+    const emittedRevSpans = new Set<string>();
     REVERSED_PAN_TOKEN_PATTERN.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = REVERSED_PAN_TOKEN_PATTERN.exec(text)) !== null) {
@@ -295,6 +299,7 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
       if (!isValidPan(reversed)) continue;
       const lookback = text.slice(Math.max(0, m.index - 48), m.index);
       const hasCue = REVERSAL_CUE_PATTERN.test(lookback);
+      emittedRevSpans.add(`${String(m.index)}:${String(m.index + token.length)}`);
       findings.push({
         entityType: 'IN_PAN',
         start: m.index,
@@ -307,6 +312,36 @@ export function runObfuscationDetectors(text: string): ObfuscationDetectionResul
         sensitivity: 'high',
         viewId: 'raw',
       });
+    }
+
+    // 3b. Cued spaced/dashed reversed PAN (e.g. "Reversed PAN F 4321 EPCBA", "F4321-EPCBA").
+    if (REVERSAL_CUE_PATTERN.test(text)) {
+      REVERSED_PAN_SEPARATED_PATTERN.lastIndex = 0;
+      while ((m = REVERSED_PAN_SEPARATED_PATTERN.exec(text)) !== null) {
+        const matched = m[1];
+        if (matched === undefined || !/[ \t-]/.test(matched)) continue;
+        const spanKey = `${String(m.index)}:${String(m.index + matched.length)}`;
+        if (emittedRevSpans.has(spanKey)) continue;
+        const lookback = text.slice(Math.max(0, m.index - 48), m.index);
+        if (!REVERSAL_CUE_PATTERN.test(lookback)) continue;
+        const compact = matched.replace(/[ \t-]+/g, '');
+        if (compact.length !== 10 || !/\d/.test(compact) || !/[A-Za-z]/.test(compact)) continue;
+        if (isValidPan(compact)) continue;
+        const reversed = compact.split('').reverse().join('');
+        if (!isValidPan(reversed)) continue;
+        findings.push({
+          entityType: 'IN_PAN',
+          start: m.index,
+          end: m.index + matched.length,
+          confidence: 0.7,
+          confidenceTier: 'probable',
+          detectorId: 'vajra.obfuscated.in_pan_reversed',
+          detectorVersion: PII_ENGINE_VERSION,
+          validationStatus: 'unknown',
+          sensitivity: 'high',
+          viewId: 'raw',
+        });
+      }
     }
   }
 

@@ -7,7 +7,6 @@ import {
   loadEnv,
 } from '@vajra/config';
 import {
-  createFailoverCortexAdapter,
   createLangSmithCompatibleTracer,
   createOpenAiCompatibleCortexAdapter,
   DEFAULT_CORTEX_PROMPT_VERSION,
@@ -142,17 +141,6 @@ const tracer =
       })
     : undefined;
 
-const cortexAdapter =
-  configuredCortexAdapters.length > 0
-    ? createFailoverCortexAdapter({
-        adapters: configuredCortexAdapters,
-        cooldownMs: env.LLM_FAILOVER_COOLDOWN_MS,
-        onFailover: (event) => {
-          logger.warn(event, 'cortex_provider_failover');
-        },
-      })
-    : undefined;
-
 const inspectionPool = new PiiInspectionPool({
   size: env.PII_WORKER_POOL_SIZE,
   maxQueueSize: env.PII_WORKER_QUEUE_SIZE,
@@ -180,7 +168,18 @@ const app = createApp({
   telemetry,
   errorReporter,
   ...(provider !== undefined ? { provider } : {}),
-  ...(cortexAdapter !== undefined ? { cortex: { adapter: cortexAdapter, tracer } } : {}),
+  ...(configuredCortexAdapters.length > 0
+    ? {
+        cortex: {
+          adapters: configuredCortexAdapters,
+          cooldownMs: env.LLM_FAILOVER_COOLDOWN_MS,
+          onFailover: (event) => {
+            logger.warn(event, 'cortex_provider_failover');
+          },
+          tracer,
+        },
+      }
+    : {}),
   bodyLimit: env.REQUEST_BODY_LIMIT,
   trustProxy: env.TRUST_PROXY,
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,

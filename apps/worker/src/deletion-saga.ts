@@ -209,6 +209,50 @@ export async function executeDeletionSaga(
     PROVIDER_DELETION_DISCLOSURE,
   );
 
+  // Step 8: Record privacy-safe tamper-evident Ledger evidence BEFORE marking job 'completed',
+  // so a transient Ledger failure leaves the job 'partial' and retryable without losing audit proof.
+  const provisionalStatus =
+    failedStepCode === null
+      ? 'completed'
+      : attempts >= job.maxAttempts
+        ? 'dead_letter'
+        : Object.values(steps).some((s) => s.status === 'completed')
+          ? 'partial'
+          : 'failed';
+
+  if (input.ledgerRepository !== undefined) {
+    try {
+      await input.ledgerRepository.appendEvent({
+        tenantId: input.tenantId,
+        requestId: null,
+        correlationId: job.correlationId,
+        traceId: job.traceId,
+        eventType: `deletion.${provisionalStatus}`,
+        outcome: provisionalStatus,
+        actorType: 'worker',
+        metadata: {
+          deletionJobId: job.id,
+          dataPrincipalRef: job.dataPrincipalRef,
+          attempts,
+          providerDeletionClaimed: false,
+          lastErrorCode: failedStepCode,
+        },
+      });
+      steps['record_ledger_evidence'] = stepResult(
+        'completed',
+        1,
+        `Recorded deletion.${provisionalStatus} Ledger event.`,
+      );
+    } catch {
+      failedStepCode = failedStepCode ?? 'ledger_append_failed';
+      steps['record_ledger_evidence'] = stepResult(
+        'failed',
+        0,
+        'Ledger append failed; job kept retryable without marking completed.',
+      );
+    }
+  }
+
   const anyCompleted = Object.values(steps).some((s) => s.status === 'completed');
   const nextStatus =
     failedStepCode === null
@@ -231,26 +275,6 @@ export async function executeDeletionSaga(
 
   if (updated === null) {
     throw new Error(`Failed to persist deletion job status for ${job.id}`);
-  }
-
-  // Step 8: Record privacy-safe tamper-evident Ledger evidence (never raw principal ID).
-  if (input.ledgerRepository !== undefined) {
-    await input.ledgerRepository.appendEvent({
-      tenantId: input.tenantId,
-      requestId: null,
-      correlationId: job.correlationId,
-      traceId: job.traceId,
-      eventType: `deletion.${nextStatus}`,
-      outcome: nextStatus,
-      actorType: 'worker',
-      metadata: {
-        deletionJobId: job.id,
-        dataPrincipalRef: job.dataPrincipalRef,
-        attempts,
-        providerDeletionClaimed: false,
-        lastErrorCode: failedStepCode,
-      },
-    });
   }
 
   return { job: updated, replayedNoOp: false };

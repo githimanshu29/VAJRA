@@ -29,6 +29,7 @@
     "test:mutation": "stryker run",
     "eval:smoke": "node scripts/run-test-cli.mjs packages/shieldbench/src/cli/smoke.ts",
     "eval:pii": "tsx packages/shieldbench/src/cli/benchmark-pii.ts",
+    "eval:pii:v4": "tsx packages/shieldbench/src/cli/benchmark-pii-v4.ts",
     "eval:pii:perf": "tsx packages/shieldbench/src/cli/benchmark-pii-perf.ts",
     "eval:lexicon": "tsx packages/shieldbench/src/cli/benchmark-lexicon.ts",
     "eval:cortex": "tsx packages/shieldbench/src/cli/benchmark-cortex.ts",

@@ -20,6 +20,8 @@ export interface CreateFailoverCortexAdapterOptions {
    */
   readonly providerPolicy?: ProviderPolicy | null | undefined;
   readonly cooldownMs?: number | undefined;
+  /** Optional shared cooldown state across policy-scoped per-request adapters. */
+  readonly cooldownState?: Map<string, number> | undefined;
   readonly onFailover?:
     | ((event: {
         readonly fromProvider: string;
@@ -102,11 +104,17 @@ export function createFailoverCortexAdapter(
   const hasPolicyCheck = options.providerPolicy !== undefined;
   const policy = options.providerPolicy ?? null;
   const cooldownMs = Math.max(0, options.cooldownMs ?? 60_000);
-  const cooldownUntil = new Map<string, number>();
+  const cooldownUntil = options.cooldownState ?? new Map<string, number>();
 
-  const authorizeCandidates = (): NamedCortexAdapter[] => {
+  const authorizeCandidates = (): {
+    readonly candidates: NamedCortexAdapter[];
+    readonly primaryIds: Set<string>;
+  } => {
     if (!hasPolicyCheck) {
-      return [...options.adapters];
+      return {
+        candidates: [...options.adapters],
+        primaryIds: new Set(options.adapters.map((a) => a.id)),
+      };
     }
     const authorizedPrimary = options.adapters.filter(
       (item) => authorizeSingleProvider(policy, item.id, 'primary').ok,
@@ -134,11 +142,14 @@ export function createFailoverCortexAdapter(
         false,
       );
     }
-    return combined;
+    return { candidates: combined, primaryIds };
   };
 
-  const orderedCandidates = (): NamedCortexAdapter[] => {
-    const eligible = authorizeCandidates();
+  const orderedCandidates = (): {
+    readonly candidates: NamedCortexAdapter[];
+    readonly primaryIds: Set<string>;
+  } => {
+    const { candidates: eligible, primaryIds } = authorizeCandidates();
     const now = Date.now();
     const ready: NamedCortexAdapter[] = [];
     const cooling: NamedCortexAdapter[] = [];
@@ -151,20 +162,25 @@ export function createFailoverCortexAdapter(
       }
     }
     // If all eligible providers are cooling down, still try them in order so recovery is possible.
-    return ready.length > 0 ? [...ready, ...cooling] : cooling;
+    return {
+      candidates: ready.length > 0 ? [...ready, ...cooling] : cooling,
+      primaryIds,
+    };
   };
 
   const runWithFailover = async (
     invoke: (adapter: CortexModelAdapter) => Promise<CortexAgentCallResult>,
   ): Promise<CortexAgentCallResult> => {
-    const candidates = orderedCandidates();
+    const { candidates, primaryIds } = orderedCandidates();
     let lastError: unknown;
 
     for (let i = 0; i < candidates.length; i += 1) {
       const current = candidates[i];
       if (current === undefined) continue;
       if (hasPolicyCheck) {
-        const authz = authorizeSingleProvider(policy, current.id, i === 0 ? 'primary' : 'fallback');
+        // Authorize using the candidate's true policy role (not shifted index after cooldown).
+        const role = primaryIds.has(current.id) ? 'primary' : 'fallback';
+        const authz = authorizeSingleProvider(policy, current.id, role);
         if (!authz.ok) {
           throw new CortexAdapterError(
             'security_boundary',
@@ -184,7 +200,8 @@ export function createFailoverCortexAdapter(
         if (!shouldFailoverCortexError(err) || next === undefined) {
           throw err;
         }
-        if (hasPolicyCheck && !authorizeSingleProvider(policy, next.id, 'fallback').ok) {
+        const nextRole = primaryIds.has(next.id) ? 'primary' : 'fallback';
+        if (hasPolicyCheck && !authorizeSingleProvider(policy, next.id, nextRole).ok) {
           throw err;
         }
         if (cooldownMs > 0) {
