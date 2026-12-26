@@ -9,3 +9,4 @@ export * from './repositories/provider-policy-repository.js';
 export * from './repositories/sentinel-repository.js';
 export * from './schema/index.js';
 export * from './tenant-context.js';
+export * from './quotas.js';

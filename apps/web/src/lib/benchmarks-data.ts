@@ -1,5 +1,23 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import run from '../../../../docs/benchmark-reports/launch-2026-12-26/live.json';
+import gateway from '../../../../docs/benchmark-reports/launch-2026-12-26/gateway-after.json';
+const { report } = run;
+const routes = [
+  ['Rules alone', report.arms.deterministic],
+  ['One agent', report.arms.singleAgent],
+  ['Four agents', report.arms.multiAgent],
+] as const;
+const gatewayMatches = gateway.splits.reduce((n, s) => n + s.gateway.exactInRangeCount, 0);
+const gatewayCases = gateway.splits.reduce((n, s) => n + s.gateway.totalCases, 0);
+const leaks = gateway.splits.reduce((n, s) => n + s.gateway.egressLeakCount, 0);
+export const gatewaySummary =
+  String(gatewayMatches) +
+  ' of ' +
+  String(gatewayCases) +
+  ' synthetic gateway decisions fell within the expected range. The mock provider received ' +
+  String(leaks) +
+  ' of the identifiers marked for removal.';
 
 export interface ManifestDatasetEntry {
   readonly datasetId: string;
@@ -66,6 +84,7 @@ export interface CortexArmMetric {
   readonly arm: string;
   readonly accuracyPct: number;
   readonly failures: string;
+  readonly successfulMatches: string;
   readonly p95Ms: number;
   readonly tokens: number;
   readonly inputTokens: number;
@@ -143,42 +162,26 @@ export async function loadBenchmarkSnapshot(): Promise<BenchmarkSnapshot> {
     manifest,
     redforgeBaseline,
     knownGaps,
-    cortexPacedLive: [
-      {
-        arm: 'Deterministic (Arm A)',
-        accuracyPct: 85,
-        failures: '0/20',
-        p95Ms: 2.28,
-        tokens: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-      },
-      {
-        arm: 'Single-Agent (Arm B)',
-        accuracyPct: 75,
-        failures: '0/20',
-        p95Ms: 4272.3,
-        tokens: 11421,
-        inputTokens: 9919,
-        outputTokens: 1502,
-      },
-      {
-        arm: 'Multi-Agent (Arm C)',
-        accuracyPct: 65,
-        failures: '2/20',
-        p95Ms: 11480.41,
-        tokens: 51820,
-        inputTokens: 35239,
-        outputTokens: 16581,
-      },
-    ],
+    cortexPacedLive: routes.map(([arm, a]) => ({
+      arm,
+      accuracyPct: a.accuracy * 100,
+      failures: String(a.failureCount) + '/' + String(a.totalCases),
+      successfulMatches: String(a.successfulExactMatches) + '/' + String(a.totalCases),
+      p95Ms: a.latencyP95Ms,
+      tokens: a.totalTokens,
+      inputTokens: a.totalInputTokens,
+      outputTokens: a.totalOutputTokens,
+    })),
     cortexRunMeta: {
-      executedAt: '2026-12-21T21:08:51.596Z',
-      datasetVersion: 'phase4.1-cortex-eval-corpus-v1.0.0 (N=20 synthetic dev)',
-      adapter: 'failover(groq->gemini) — qwen/qwen3.8-27b & gemini-2.5-flash',
-      failovers: '11 live failovers (8 groq->gemini 429, 2 gemini->groq 503, 1 gemini->groq 429)',
+      executedAt: report.executedAt,
+      datasetVersion: report.datasetVersion,
+      adapter: run.provider + ' · ' + run.model,
+      failovers: '0',
       conclusion:
-        'Preliminary finding: multi-agent Cortex trailed single-agent by -10pp while consuming 4.54x tokens and 2.69x p95 latency. Deterministic Warden remains authoritative.',
+        String(run.statuses['429']) +
+        ' of ' +
+        String(run.attempts) +
+        ' model calls hit rate limits. A fallback can match the expected decision. Latency includes failed calls.',
     },
     redforgeClasses: [
       {
@@ -247,25 +250,25 @@ export async function loadBenchmarkSnapshot(): Promise<BenchmarkSnapshot> {
       },
     ],
     piiPerfHighlights: [
-      { scenario: '70 KB ASCII clean', beforeP95Ms: 94.81, afterP95Ms: 0.96, speedupLabel: '99x' },
-      { scenario: '70 KB dense PII', beforeP95Ms: 376.5, afterP95Ms: 17.24, speedupLabel: '22x' },
+      { scenario: '70 KB ASCII clean', beforeP95Ms: 94.81, afterP95Ms: 4.7, speedupLabel: '20.2x' },
+      { scenario: '70 KB dense PII', beforeP95Ms: 376.5, afterP95Ms: 33.55, speedupLabel: '11.2x' },
       {
         scenario: '70 KB adversarial ZW',
         beforeP95Ms: 290.57,
-        afterP95Ms: 38.33,
-        speedupLabel: '7.6x',
+        afterP95Ms: 58.06,
+        speedupLabel: '5.0x',
       },
       {
         scenario: '70 KB Devanagari',
         beforeP95Ms: 76.32,
-        afterP95Ms: 17.21,
-        speedupLabel: '4.4x',
+        afterP95Ms: 45.56,
+        speedupLabel: '1.7x',
       },
       {
         scenario: '200 short messages',
         beforeP95Ms: 48.53,
-        afterP95Ms: 8.32,
-        speedupLabel: '5.8x',
+        afterP95Ms: 75.83,
+        speedupLabel: '0.6x',
       },
     ],
     piiV2Disclosure: {

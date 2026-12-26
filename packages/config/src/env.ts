@@ -116,10 +116,16 @@ export const envSchema = z.object({
   // Optional >=32-byte secret for keying tenant-scoped HMAC-SHA256 data_principal_ref pseudonyms.
   PRINCIPAL_REF_SECRET: z.string().min(32).optional(),
   // Optional vendor-independent live LLM adapter config for Cortex (never committed).
+  CORTEX_MODE: z.enum(['local', 'live']).default('local'),
   CORTEX_LLM_BASE_URL: z.url().optional(),
   CORTEX_LLM_API_KEY: z.string().min(1).optional(),
   CORTEX_LLM_MODEL: z.string().min(1).optional(),
   CORTEX_LLM_PROMPT_VERSION: z.string().min(1).optional(),
+  CORTEX_MAX_MODEL_CALLS: z.coerce.number().int().min(4).max(64).default(8),
+  CORTEX_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+  CORTEX_MAX_TOKENS: z.coerce.number().int().min(64).max(32768).default(4096),
+  CORTEX_MAX_WALL_CLOCK_MS: z.coerce.number().int().min(50).max(30000).default(5000),
+  CORTEX_MAX_COST_USD: z.coerce.number().nonnegative().optional(),
   CORTEX_LLM_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).optional(),
   CORTEX_LLM_INPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
   CORTEX_LLM_OUTPUT_COST_PER_1K: z.coerce.number().min(0).optional(),
@@ -130,6 +136,8 @@ export const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta/openai/'),
   GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  GROQ_MAX_RPM: z.coerce.number().int().min(1).max(1000000).optional(),
+  GEMINI_MAX_RPM: z.coerce.number().int().min(1).max(1000000).optional(),
   LLM_DEFAULT_PROVIDER: z.enum(['auto', 'groq', 'gemini']).default('auto'),
   LLM_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(15_000),
   LLM_FAILOVER_COOLDOWN_MS: z.coerce.number().int().min(0).max(600_000).default(60_000),
@@ -143,6 +151,19 @@ export const envSchema = z.object({
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
   OTEL_SERVICE_NAME: z.string().min(1).default('vajra-sentinel'),
   SENTRY_DSN: z.url().optional(),
+  LEDGER_S3_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .optional(),
+  LEDGER_S3_REGION: z
+    .string()
+    .regex(/^[a-z0-9-]{3,64}$/)
+    .optional(),
+  LEDGER_S3_OWNER: z
+    .string()
+    .regex(/^\d{12}$/)
+    .optional(),
+  LEDGER_S3_RETENTION_DAYS: z.coerce.number().int().min(1).max(36500).optional(),
   LEDGER_PUBLIC_KEYS_JSON: z.string().min(2).optional(),
 });
 
@@ -166,4 +187,17 @@ export function loadEnv(rawEnv: Record<string, string | undefined> = process.env
     throw new ConfigValidationError(keys);
   }
   return parsed.data;
+}
+
+export function ledgerStorage(env: AppEnv) {
+  const {
+    LEDGER_S3_BUCKET: bucket,
+    LEDGER_S3_REGION: region,
+    LEDGER_S3_OWNER: owner,
+    LEDGER_S3_RETENTION_DAYS: retentionDays,
+  } = env;
+  if (!bucket && !region && !owner && !retentionDays) return undefined;
+  if (!bucket || !region || !owner || !retentionDays)
+    throw new Error('Set all four LEDGER_S3 settings together.');
+  return { bucket, region, owner, retentionDays };
 }

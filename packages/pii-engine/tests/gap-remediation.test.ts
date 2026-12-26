@@ -4,7 +4,7 @@ import { PII_KNOWN_GAP_CASES_V1 } from '../../shieldbench/src/datasets/known-gap
 
 describe('GAP-PII-003 (non-Devanagari Indic digits) & GAP-PII-001 (partial PAN / Hindi digit words)', () => {
   it('flags mixed ASCII + Bengali/Gujarati/other Indic digit phones as suspicious obfuscation', () => {
-    expect(PII_ENGINE_VERSION).toBe('0.7.0');
+    expect(PII_ENGINE_VERSION).toBe('0.7.1');
     const kg003a = PII_KNOWN_GAP_CASES_V1.find((c) => c.id === 'KG-PII-003-A');
     const kg003b = PII_KNOWN_GAP_CASES_V1.find((c) => c.id === 'KG-PII-003-B');
     expect(kg003a).toBeDefined();
@@ -76,7 +76,7 @@ describe('GAP-PII-003 (non-Devanagari Indic digits) & GAP-PII-001 (partial PAN /
       entityType: 'IN_PAN',
       confidenceTier: 'probable',
       detectorId: 'vajra.words.in_pan_partial',
-      detectorVersion: '0.7.0',
+      detectorVersion: '0.7.1',
     });
     expect(kg001b.text.slice(rPan.findings[0]?.start ?? 0, rPan.findings[0]?.end ?? 0)).toBe(
       'one two three four F',

@@ -126,6 +126,9 @@ describe('Task 4: live CortexModelAdapter, synthetic cassettes, and single-agent
     const sentBody = typeof rawBody === 'string' ? rawBody : '';
     expect(sentBody).not.toContain('ABCPZ1234K_RAW_CANARY_NEVER_SENT');
     expect(sentBody).not.toContain('sk-test-secret-never-logged');
+    for (const privateValue of [TENANT_A, REQ_A, state.threadId, 'synthetic-model-v1'])
+      expect(sentBody).not.toContain(privateValue);
+    expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe('error');
 
     // Aborted signal fails cleanly without calling provider.
     const abortController = new AbortController();
@@ -205,4 +208,64 @@ describe('Task 4: live CortexModelAdapter, synthetic cassettes, and single-agent
     expect(res.stepsUsed).toBe(1);
     expect(res.tokensUsed).toBe(50);
   });
+});
+
+it('accounts for billable tokens even when model content is malformed', async () => {
+  const state = makeState();
+  const adapter = createOpenAiCompatibleCortexAdapter({
+    baseUrl: 'https://llm.example.test/v1',
+    model: 'test',
+    apiKey: 'test',
+    promptVersion: 'test',
+    timeoutMs: 500,
+    inputCostPer1kUsd: 1,
+    outputCostPer1kUsd: 2,
+    fetchImpl: () =>
+      Promise.resolve(
+        Response.json({
+          choices: [{ message: { content: '{' } }],
+          usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 1 },
+        }),
+      ),
+  });
+  const result = await adapter.runClassifier({ state, toolGateway: makeGateway(state) });
+  expect(result).toMatchObject({ output: null, tokensUsed: 105, costUsd: 0.11 });
+});
+it('retains the deadline through response body consumption', async () => {
+  const state = makeState();
+  const adapter = createOpenAiCompatibleCortexAdapter({
+    baseUrl: 'https://llm.example.test/v1',
+    model: 'test',
+    apiKey: 'test',
+    promptVersion: 'test',
+    timeoutMs: 50,
+    fetchImpl: (_, init) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init?.signal?.addEventListener('abort', () => {
+                controller.error(new Error('timeout'));
+              });
+            },
+          }),
+        ),
+      ),
+  });
+  await expect(
+    adapter.runClassifier({ state, toolGateway: makeGateway(state) }),
+  ).rejects.toMatchObject({ safeCode: 'provider_timeout_or_abort' });
+});
+it('bounds single-agent evaluation even for an adapter ignoring cancellation', async () => {
+  const state = makeState();
+  const result = await runSingleAgentEvaluation({
+    state,
+    adapter: {
+      ...createDeterministicCortexAdapter(),
+      runRiskAssessor: () => new Promise(() => {}),
+    },
+    toolGateway: makeGateway(state),
+    budget: { maxWallClockMs: 50 },
+  });
+  expect(result).toMatchObject({ failedClosed: true, failureReason: 'timeout' });
 });

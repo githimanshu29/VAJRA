@@ -127,6 +127,11 @@ export function createBudgetTracker(
       if (nowMs() >= deadlineMs || abortController.signal.aborted) {
         return trip('wall_clock_exhausted');
       }
+      if (
+        tokensUsed >= budget.maxTokens ||
+        (budget.maxCostUsd !== undefined && costUsd >= budget.maxCostUsd)
+      )
+        return trip('resource_budget_exhausted');
       if (modelCallsUsed + count > maxModelCalls) {
         return trip('model_call_budget_exceeded');
       }

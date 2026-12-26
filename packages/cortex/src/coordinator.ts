@@ -17,7 +17,11 @@ import {
   type RiskAssessorOutput,
 } from '@vajra/shared-types';
 import { applyMonotonicRecommendations, maxRestriction } from '@vajra/warden';
-import type { CortexModelAdapter } from './adapters.js';
+import {
+  evaluateContextRisk,
+  type CortexAgentCallResult,
+  type CortexModelAdapter,
+} from './adapters.js';
 import { createBudgetTracker, isOverBudget, isStepBudgetExhausted } from './budget.js';
 import { decisionForFailure, invokeValidatedAgentWithRetry } from './failure-policy.js';
 import type { CortexToolGateway } from './tool-gateway.js';
@@ -27,6 +31,8 @@ export interface RunCortexEvaluationInput {
   readonly adapter: CortexModelAdapter;
   readonly toolGateway: CortexToolGateway;
   readonly budget?: Partial<CortexBudget> | undefined;
+  /** Sentinel can decide an unconditional contextual block without calling a vendor. */
+  readonly enforceLocalFloor?: boolean;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -48,9 +54,39 @@ export async function runCortexEvaluation(
 ): Promise<CortexEvaluationResult> {
   const startedMs = nowMs();
   const state = cortexSanitizedStateSchema.parse(input.state);
+  const localFloor = input.enforceLocalFloor
+    ? evaluateContextRisk(state).recommendedDecision
+    : state.baseDecision;
   const budget = cortexBudgetSchema.parse(input.budget ?? {});
   const tracker = createBudgetTracker(budget, input.signal);
 
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costKnown = true;
+  let exhausted = false;
+  const isExhausted = () => exhausted;
+  const reserveExtra = () => {
+    if (!tracker.reserveModelCalls(1)) {
+      exhausted = true;
+      return false;
+    }
+    return true;
+  };
+  // Charge each response before schema repair. Failed attempts also consume tokens.
+  function onUsage(result: CortexAgentCallResult) {
+    inputTokens += result.inputTokens ?? result.tokensUsed;
+    outputTokens += result.outputTokens ?? 0;
+    if (result.costUsd === undefined) costKnown = false;
+    if (
+      !tracker.recordUsage({ tokens: result.tokensUsed, costUsd: result.costUsd }) ||
+      (!costKnown && budget.maxCostUsd !== undefined)
+    ) {
+      exhausted = true;
+      tracker.abortController.abort();
+      return false;
+    }
+    return true;
+  }
   let classifier: ClassifierOutput | null = null;
   let policyAnalyst: PolicyAnalystOutput | null = null;
   let riskAssessor: RiskAssessorOutput | null = null;
@@ -69,12 +105,19 @@ export async function runCortexEvaluation(
       adapterId: input.adapter.adapterId,
       adapterVersion: input.adapter.adapterVersion,
       baseDecision: state.baseDecision,
-      finalDecision: maxRestriction(state.baseDecision, [finalDecision]),
+      finalDecision: maxRestriction(localFloor, [
+        finalDecision,
+        riskAssessor?.recommendedDecision ?? state.baseDecision,
+      ]),
       failedClosed,
       failureReason,
       stepsUsed: snap.stepsUsed,
       toolCallsUsed: input.toolGateway.getCallCount(),
       tokensUsed: snap.tokensUsed,
+      inputTokens,
+      outputTokens,
+      modelCallsUsed: snap.modelCallsUsed,
+      costUsd: costKnown ? snap.costUsd : null,
       retriesUsed: snap.retriesUsed,
       durationMs: Math.round((nowMs() - startedMs) * 100) / 100,
       classifier,
@@ -87,8 +130,10 @@ export async function runCortexEvaluation(
     });
   };
 
+  if (input.enforceLocalFloor && localFloor === 'BLOCK')
+    return buildResult('BLOCK', false, null, 0);
   // Reserve all 3 parallel branch steps BEFORE launching any model/tool call.
-  if (!tracker.reserveSteps(3) || !tracker.reserveModelCalls(3)) {
+  if (budget.maxCostUsd === 0 || !tracker.reserveSteps(3) || !tracker.reserveModelCalls(3)) {
     return buildResult(
       decisionForFailure(state.baseDecision, 'budget_exceeded'),
       true,
@@ -101,12 +146,15 @@ export async function runCortexEvaluation(
     invokeValidatedAgentWithRetry({
       schema: classifierOutputSchema,
       maxRetries: budget.maxRetries,
+      reserveRetry: reserveExtra,
+      onUsage,
       deadlineMs: tracker.deadlineMs,
       parentSignal: tracker.abortController.signal,
       invoke: ({ signal, repairHint }) =>
         input.adapter.runClassifier({
           state,
           toolGateway: input.toolGateway,
+          reserveFallback: reserveExtra,
           signal,
           repairHint,
         }),
@@ -114,12 +162,15 @@ export async function runCortexEvaluation(
     invokeValidatedAgentWithRetry({
       schema: policyAnalystOutputSchema,
       maxRetries: budget.maxRetries,
+      reserveRetry: reserveExtra,
+      onUsage,
       deadlineMs: tracker.deadlineMs,
       parentSignal: tracker.abortController.signal,
       invoke: ({ signal, repairHint }) =>
         input.adapter.runPolicyAnalyst({
           state,
           toolGateway: input.toolGateway,
+          reserveFallback: reserveExtra,
           signal,
           repairHint,
         }),
@@ -127,12 +178,15 @@ export async function runCortexEvaluation(
     invokeValidatedAgentWithRetry({
       schema: riskAssessorOutputSchema,
       maxRetries: budget.maxRetries,
+      reserveRetry: reserveExtra,
+      onUsage,
       deadlineMs: tracker.deadlineMs,
       parentSignal: tracker.abortController.signal,
       invoke: ({ signal, repairHint }) =>
         input.adapter.runRiskAssessor({
           state,
           toolGateway: input.toolGateway,
+          reserveFallback: reserveExtra,
           signal,
           repairHint,
         }),
@@ -140,10 +194,26 @@ export async function runCortexEvaluation(
   ]);
 
   const withinParallelBudget = tracker.recordUsage({
-    tokens: clsOut.tokensUsed + polOut.tokensUsed + riskOut.tokensUsed,
     retries: clsOut.retriesUsed + polOut.retriesUsed + riskOut.retriesUsed,
   });
 
+  // Never lose a valid block or forged citation when another branch fails.
+  if (riskOut.ok) riskAssessor = riskOut.data;
+  if (polOut.ok) {
+    policyAnalyst = polOut.data;
+    if (policyAnalyst.citations.length > 0) {
+      const check = verifyCitations(
+        policyAnalyst.citations,
+        input.toolGateway.getRetrievedPassages(),
+      );
+      if (!check.valid) return buildResult('BLOCK', true, 'forged_citation', check.rejectedCount);
+      verifiedCitationCount = check.verifiedCount;
+    }
+  }
+  const toolOutcomes = input.toolGateway.getAudit().map((a) => a.outcome);
+  if (toolOutcomes.includes('denied_capability'))
+    return buildResult('BLOCK', true, 'security_boundary_violation', 1);
+  if (toolOutcomes.includes('denied_budget')) exhausted = true;
   const branchFailures = [clsOut, polOut, riskOut].filter((r) => !r.ok);
   if (branchFailures.length > 0) {
     const hasSecurityViolation = branchFailures.some(
@@ -151,9 +221,11 @@ export async function runCortexEvaluation(
     );
     const chosenKind = hasSecurityViolation
       ? 'security_boundary_violation'
-      : (branchFailures.find((f) => f.failureKind === 'timeout')?.failureKind ??
-        branchFailures.find((f) => f.failureKind === 'invalid_agent_output')?.failureKind ??
-        'adapter_error');
+      : isExhausted()
+        ? 'budget_exceeded'
+        : (branchFailures.find((f) => f.failureKind === 'timeout')?.failureKind ??
+          branchFailures.find((f) => f.failureKind === 'invalid_agent_output')?.failureKind ??
+          'adapter_error');
     const badCount = branchFailures.reduce((sum, f) => sum + f.invalidCount, 0);
     return buildResult(
       decisionForFailure(state.baseDecision, chosenKind),
@@ -185,17 +257,11 @@ export async function runCortexEvaluation(
   policyAnalyst = polOut.data;
   riskAssessor = riskOut.data;
 
-  if (policyAnalyst.citations.length > 0) {
-    const citationCheck = verifyCitations(
-      policyAnalyst.citations,
-      input.toolGateway.getRetrievedPassages(),
-    );
-    if (!citationCheck.valid) {
-      return buildResult('BLOCK', true, 'forged_citation', citationCheck.rejectedCount);
-    }
-    verifiedCitationCount = citationCheck.verifiedCount;
+  if (input.toolGateway.getCallCount() > budget.maxToolCalls || isExhausted()) {
+    return buildResult('REQUIRE_HUMAN_APPROVAL', true, 'budget_exceeded', 0);
   }
-
+  if (toolOutcomes.includes('error') || toolOutcomes.includes('invalid_input'))
+    return buildResult('REQUIRE_HUMAN_APPROVAL', true, 'adapter_error', 0);
   // Uniform pre-dispatch step-budget check before invoking Remediation.
   const preRemSnap = tracker.snapshot();
   if (
@@ -214,12 +280,15 @@ export async function runCortexEvaluation(
   const remOut = await invokeValidatedAgentWithRetry({
     schema: remediationOutputSchema,
     maxRetries: budget.maxRetries,
+    reserveRetry: reserveExtra,
+    onUsage,
     deadlineMs: tracker.deadlineMs,
     parentSignal: tracker.abortController.signal,
     invoke: ({ signal, repairHint }) =>
       input.adapter.runRemediation({
         state,
         toolGateway: input.toolGateway,
+        reserveFallback: reserveExtra,
         classifier: clsOut.data,
         policyAnalyst: polOut.data,
         riskAssessor: riskOut.data,
@@ -229,11 +298,17 @@ export async function runCortexEvaluation(
   });
 
   const withinRemBudget = tracker.recordUsage({
-    tokens: remOut.tokensUsed,
     retries: remOut.retriesUsed,
   });
 
+  // A completed response cannot hide a denied or failed remediation tool call.
+  const remAudit = input.toolGateway.getAudit().slice(toolOutcomes.length);
+  if (remAudit.some((a) => a.outcome === 'denied_capability'))
+    return buildResult('BLOCK', true, 'security_boundary_violation', 1);
+  if (remAudit.some((a) => a.outcome === 'denied_budget')) exhausted = true;
   if (!remOut.ok) {
+    if (isExhausted() && remOut.failureKind !== 'security_boundary_violation')
+      return buildResult('REQUIRE_HUMAN_APPROVAL', true, 'budget_exceeded', 0);
     return buildResult(
       decisionForFailure(state.baseDecision, remOut.failureKind),
       true,
@@ -245,6 +320,7 @@ export async function runCortexEvaluation(
   const finalSnap = tracker.snapshot();
   if (
     !withinRemBudget ||
+    isExhausted() ||
     isOverBudget(
       {
         stepsUsed: finalSnap.stepsUsed,
@@ -264,6 +340,28 @@ export async function runCortexEvaluation(
     );
   }
 
+  const advice = remOut.data;
+  const expectedAction = {
+    ALLOW_UNMODIFIED: 'allow_as_is',
+    ALLOW_REDACTED: 'redact_actionable_pii',
+    REQUIRE_HUMAN_APPROVAL: 'request_human_review',
+    BLOCK: 'block_request',
+  } as const;
+  const action = expectedAction[advice.recommendedDecision];
+  const inconsistent =
+    advice.requiresHumanApproval !== (advice.recommendedDecision === 'REQUIRE_HUMAN_APPROVAL') ||
+    !advice.proposedActions.includes(action) ||
+    advice.proposedActions.some(
+      (a) => a !== action && !(a === 'escalate_obfuscation' && state.obfuscationDetected),
+    );
+  if (inconsistent || remAudit.some((a) => a.outcome !== 'ok')) {
+    return buildResult(
+      maxRestriction('REQUIRE_HUMAN_APPROVAL', [advice.recommendedDecision]),
+      true,
+      inconsistent ? 'invalid_agent_output' : 'adapter_error',
+      1,
+    );
+  }
   remediation = remOut.data;
   const tightened = applyMonotonicRecommendations(state.baseDecision, [
     riskAssessor.recommendedDecision,

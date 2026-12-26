@@ -91,8 +91,10 @@ const OBFUSCATED_EMAIL_SPACED_WORDS_PATTERN = new RegExp(
 );
 
 const REVERSED_PAN_TOKEN_PATTERN = /(?<![A-Za-z0-9])([A-Za-z0-9]{10})(?![A-Za-z0-9])/g;
+// Match the reversed shape before consuming a candidate. A generic ten-character
+// match can consume the preceding cue and skip the actual identifier.
 const REVERSED_PAN_SEPARATED_PATTERN =
-  /(?<![A-Za-z0-9])([A-Za-z0-9](?:[ \t-]?[A-Za-z0-9]){9})(?![A-Za-z0-9])/g;
+  /(?<![A-Za-z0-9])([A-Za-z](?:[ \t-]?\d){4}(?:[ \t-]?[A-Za-z]){5})(?![A-Za-z0-9])/g;
 
 // Bounded encoded candidate rules — prevent decoding arbitrary blobs or data URIs.
 const MAX_ENCODED_CANDIDATES = 32;

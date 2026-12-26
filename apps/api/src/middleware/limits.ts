@@ -1,3 +1,4 @@
+import type { GatewayQuotas } from '@vajra/database';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { ApiErrorResponse } from '@vajra/shared-types';
@@ -119,6 +120,49 @@ export function createConcurrencyLimiter(options: CreateConcurrencyLimiterOption
 
     res.on('finish', release);
     res.on('close', release);
+    next();
+  };
+}
+
+export function createSharedQuotaLimiter(
+  quotas: Pick<GatewayQuotas, 'takeRequest'>,
+  getRequestId: (res: Response) => string,
+): RequestHandler {
+  return async (_req, res, next) => {
+    const auth = getAuthContext(res);
+    if (!auth) {
+      res.status(503).json({
+        error: {
+          code: 'quota_unavailable',
+          type: 'service_unavailable',
+          message: 'Verified quota context unavailable.',
+          requestId: getRequestId(res),
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
+    try {
+      const denied = await quotas.takeRequest(auth.tenantId, auth.apiKeyId);
+      if (denied) {
+        res.setHeader('retry-after', String(Math.ceil(denied.retryMs / 1000)));
+        sendRateLimitExceeded(
+          res,
+          getRequestId(res),
+          denied.scope === 'key' ? 'api_key_rate_limit_exceeded' : 'tenant_rate_limit_exceeded',
+        );
+        return;
+      }
+    } catch {
+      res.status(503).json({
+        error: {
+          code: 'quota_unavailable',
+          type: 'service_unavailable',
+          message: 'Shared request quota unavailable.',
+          requestId: getRequestId(res),
+        },
+      } satisfies ApiErrorResponse);
+      return;
+    }
     next();
   };
 }

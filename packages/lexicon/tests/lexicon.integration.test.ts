@@ -1,3 +1,4 @@
+import { createCortexPolicySearch } from '@vajra/cortex';
 import crypto from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
@@ -14,6 +15,7 @@ import {
 
 const { Pool } = pg;
 const PGVECTOR_IMAGE = process.env['VAJRA_TEST_PG_IMAGE'] ?? 'pgvector/pgvector:0.8.7-pg17';
+const TENANT_C = '33333333-3333-4333-8333-333333333333';
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
 const TENANT_B = '22222222-2222-4222-8222-222222222222';
 
@@ -53,8 +55,8 @@ describe('@vajra/lexicon PostgreSQL ingestion (Testcontainers)', () => {
     await bootstrapDatabase({ adminPool, migrationPool });
 
     await adminPool.query(
-      `INSERT INTO public.tenants (id, slug, display_name) VALUES ($1, 'lex-a', 'Lex A'), ($2, 'lex-b', 'Lex B');`,
-      [TENANT_A, TENANT_B],
+      `INSERT INTO public.tenants (id, slug, display_name) VALUES ($1, 'lex-a', 'Lex A'), ($2, 'lex-b', 'Lex B'), ($3, 'lex-c', 'Lex C');`,
+      [TENANT_A, TENANT_B, TENANT_C],
     );
 
     appPool = new Pool({
@@ -122,6 +124,43 @@ describe('@vajra/lexicon PostgreSQL ingestion (Testcontainers)', () => {
     });
   });
 
+  it('restricts Cortex policy evidence to the tenant and excludes internal documents from external review', async () => {
+    const ingestor = createPostgresLexiconIngestor({
+      pool: migrationPool,
+      embeddingProvider: createLocalHashEmbeddingProvider(),
+    });
+    for (const classification of ['public', 'internal'] as const) {
+      await ingestor.ingestPolicy({
+        tenantId: TENANT_C,
+        slug: 'cortex-' + classification,
+        title: 'Privacy policy ' + classification,
+        jurisdiction: 'IN',
+        classification,
+        sourceUri: 'policy://synthetic/' + classification + '.md',
+        sourceType: 'markdown',
+        versionNumber: 1,
+        status: 'approved',
+        effectiveFrom: '2025-01-01T00:00:00.000Z',
+        approvedAt: '2024-12-12T00:00:00.000Z',
+        content:
+          '# Privacy rules\nMask PAN before sending any request. PAN redaction supports customer queries.' +
+          classification,
+      });
+    }
+    const input = {
+      tenantId: TENANT_C,
+      jurisdiction: 'IN',
+      classifications: ['public', 'internal'],
+      query: 'personal data policy IN_PAN',
+      topK: 3,
+      mode: 'hybrid_rrf',
+    } as const;
+    const external = createCortexPolicySearch(appPool, true);
+    expect((await external(input)).map((p) => p.documentSlug)).toEqual(['cortex-public']);
+    const local = createCortexPolicySearch(appPool, false);
+    expect((await local(input)).map((p) => p.documentSlug)).toContain('cortex-internal');
+    expect(await local({ ...input, tenantId: TENANT_B })).toHaveLength(0);
+  });
   it('retrieves strictly authorized current approved passages across sparse, dense, and hybrid RRF', async () => {
     const provider = createLocalHashEmbeddingProvider();
     const ingestor = createPostgresLexiconIngestor({

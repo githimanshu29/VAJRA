@@ -31,6 +31,7 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigrationStep[] = [
   { name: '019_tighten_checkpoint_runtime.sql', role: 'admin', optional: false },
   { name: '020_governance_admin_role.sql', role: 'admin', optional: false },
   { name: '021_governance_admin_grants_and_rls.sql', role: 'migration_owner', optional: false },
+  { name: '022_gateway_quotas.sql', role: 'migration_owner', optional: false },
 ] as const;
 
 export const PHASE1_SQL_FILES = DATABASE_MIGRATIONS.map((step) => step.name);

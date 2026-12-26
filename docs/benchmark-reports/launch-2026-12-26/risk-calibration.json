@@ -1,0 +1,75 @@
+{
+  "datasetVersion": "phase4.1-risk-calibration-v1.0.0",
+  "dev": {
+    "totalCases": 10,
+    "datasetHashSha256": "673a4daf57e72d67af9de3607861518107a4dfffaae44360e89ea35a6ff9f970",
+    "exactMatches": 10,
+    "failuresClosed": 0,
+    "completeReviews": 10,
+    "riskMatches": 10,
+    "actionMatches": 10,
+    "falsePositiveTighteningCount": 0,
+    "falseNegativeRiskCount": 0,
+    "precision": 1,
+    "recall": 1,
+    "thresholdSensitivity": [
+      {
+        "threshold": 0.25,
+        "fpCount": 0,
+        "fnCount": 0
+      },
+      {
+        "threshold": 0.3,
+        "fpCount": 0,
+        "fnCount": 0
+      },
+      {
+        "threshold": 0.35,
+        "fpCount": 0,
+        "fnCount": 2
+      },
+      {
+        "threshold": 0.4,
+        "fpCount": 0,
+        "fnCount": 2
+      }
+    ],
+    "failures": []
+  },
+  "heldOut": {
+    "totalCases": 8,
+    "datasetHashSha256": "57013f7ee864bef08ea9c56bf8a375ab976c7916742ca4d514c1a368410635ef",
+    "exactMatches": 8,
+    "failuresClosed": 0,
+    "completeReviews": 8,
+    "riskMatches": 8,
+    "actionMatches": 8,
+    "falsePositiveTighteningCount": 0,
+    "falseNegativeRiskCount": 0,
+    "precision": 1,
+    "recall": 1,
+    "thresholdSensitivity": [
+      {
+        "threshold": 0.25,
+        "fpCount": 0,
+        "fnCount": 0
+      },
+      {
+        "threshold": 0.3,
+        "fpCount": 0,
+        "fnCount": 0
+      },
+      {
+        "threshold": 0.35,
+        "fpCount": 0,
+        "fnCount": 2
+      },
+      {
+        "threshold": 0.4,
+        "fpCount": 0,
+        "fnCount": 2
+      }
+    ],
+    "failures": []
+  }
+}

@@ -38,6 +38,7 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
   },
   outputFileTracingRoot: path.join(process.cwd(), '..', '..'),
+  transpilePackages: ['three'],
   serverExternalPackages: [
     '@vajra/sdk',
     '@vajra/shared-types',

@@ -9,3 +9,18 @@ if (report.splitFamilyOverlapCount > 0 || report.splitNameInFamilyIdCount > 0) {
   );
   process.exitCode = 1;
 }
+
+for (const { split, gateway: g } of Object.values(report.splits)) {
+  if (
+    g.totalCases === 0 ||
+    g.egressLeakCount ||
+    g.blockedRequestsReachingProvider ||
+    g.falseAllowCount ||
+    g.redactionPreserveFailureCount ||
+    g.error503Count ||
+    g.totalCases - g.exactInRangeCount > (split === 'validation' ? 1 : 0)
+  ) {
+    console.error('Gateway regression in', split, g);
+    process.exitCode = 1;
+  }
+}

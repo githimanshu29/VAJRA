@@ -112,11 +112,7 @@ export function createOpenAiCompatibleProvider(
         stream: false,
       });
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => {
-        controller.abort();
-      }, timeoutMs);
-
+      const deadline = AbortSignal.timeout(timeoutMs);
       let response: Response;
       try {
         response = await fetchFn(endpoint, {
@@ -127,7 +123,8 @@ export function createOpenAiCompatibleProvider(
             ...(input.traceparent !== undefined ? { traceparent: input.traceparent } : {}),
           },
           body,
-          signal: controller.signal,
+          signal: deadline,
+          redirect: 'error',
         });
       } catch {
         throw new ProviderHttpError(
@@ -136,11 +133,10 @@ export function createOpenAiCompatibleProvider(
           true,
           `Upstream provider ${config.providerId} request failed or timed out.`,
         );
-      } finally {
-        clearTimeout(timer);
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         const retryable = response.status === 429 || response.status >= 500;
         throw new ProviderHttpError(
           config.providerId,
@@ -175,7 +171,7 @@ export function createOpenAiCompatibleProvider(
       const data = parsed.data;
       const promptTokens = data.usage?.prompt_tokens ?? 0;
       const completionTokens = data.usage?.completion_tokens ?? 0;
-      const totalTokens = data.usage?.total_tokens ?? promptTokens + completionTokens;
+      const totalTokens = Math.max(data.usage?.total_tokens ?? 0, promptTokens + completionTokens);
 
       return {
         id: data.id ?? `${config.providerId}-${input.requestId}`,
@@ -248,12 +244,7 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
       return [primary];
     }
 
-    const baseList = [primary, ...configuredOrder.filter((id) => id !== primary)];
-    const now = Date.now();
-    const ready = baseList.filter((id) => (cooldownUntil.get(id) ?? 0) <= now);
-    const cooling = baseList.filter((id) => (cooldownUntil.get(id) ?? 0) > now);
-    // Keep explicit UI choice first unless it is cooling down and another provider is ready.
-    return ready.length > 0 ? [...ready, ...cooling] : cooling;
+    return [primary, ...configuredOrder.filter((id) => id !== primary)];
   };
 
   return {
@@ -320,11 +311,8 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
           primary,
           ...rawOrder.slice(1).filter((id) => fallbackSet?.has(id) === true),
         ];
-        // Honor explicit primary first if not cooling; skip cooling provider only to an approved fallback.
-        const ready = candidates.filter((id) => (cooldownUntil.get(id) ?? 0) <= now);
-        const cooling = candidates.filter((id) => (cooldownUntil.get(id) ?? 0) > now);
-        return ready.length > 0 ? [...ready, ...cooling] : cooling;
-      })();
+        return candidates;
+      })().filter((id) => (cooldownUntil.get(id) ?? 0) <= now);
 
       if (order.length === 0) {
         throw new ProviderHttpError(
@@ -363,8 +351,11 @@ export function createFailoverLlmProvider(options: CreateFailoverLlmProviderOpti
           const response = await provider.complete({
             ...input,
             preferredProvider: providerId,
+            // Model IDs are provider-specific. Do not forward a primary model to a fallback.
+            payload:
+              providerId === rawOrder[0] ? input.payload : { ...input.payload, model: 'auto' },
           });
-          cooldownUntil.delete(providerId);
+          if ((cooldownUntil.get(providerId) ?? 0) <= Date.now()) cooldownUntil.delete(providerId);
           const fallbackUsed =
             i > 0 ||
             (rawOrder[0] !== undefined && rawOrder[0] !== providerId) ||

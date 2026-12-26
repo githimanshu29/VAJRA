@@ -1,0 +1,92 @@
+{
+  "datasetVersion": "phase5-pii-corpus-v4.0.0",
+  "datasetHashSha256": "943fcb1bfe3a69d89b0697b2d494a3d31761642fffebff6b6a1a30cc0bba9149",
+  "detectorVersion": "0.7.0",
+  "policyVersion": "phase2-deterministic-v0.2.0",
+  "executedAt": "2026-12-26T05:38:54.952Z",
+  "splitFamilyOverlapCount": 0,
+  "splits": [
+    {
+      "split": "dev",
+      "totalCases": 114,
+      "supportedCases": 111,
+      "knownUnsupportedLimitationCases": 3,
+      "knownUnsupportedDetectedCount": 0,
+      "negativeFpCases": 0,
+      "spanExpected": 78,
+      "spanObserved": 78,
+      "spanExactMatches": 77,
+      "gateway": {
+        "totalCases": 109,
+        "decisionAccuracy": 1,
+        "exactInRangeCount": 109,
+        "falseAllowCount": 0,
+        "falseBlockCount": 0,
+        "falseApprovalEscalationCount": 0,
+        "approvalAccuracy": 1,
+        "approvalExpectedCount": 17,
+        "blockedRequestsReachingProvider": 0,
+        "egressLeakCount": 0,
+        "egressLeakCaseIds": [],
+        "redactionPreserveFailureCount": 0,
+        "redactionPreserveFailureCaseIds": [],
+        "error503Count": 0
+      }
+    },
+    {
+      "split": "validation",
+      "totalCases": 100,
+      "supportedCases": 97,
+      "knownUnsupportedLimitationCases": 3,
+      "knownUnsupportedDetectedCount": 0,
+      "negativeFpCases": 1,
+      "spanExpected": 68,
+      "spanObserved": 69,
+      "spanExactMatches": 68,
+      "gateway": {
+        "totalCases": 95,
+        "decisionAccuracy": 0.9895,
+        "exactInRangeCount": 94,
+        "falseAllowCount": 0,
+        "falseBlockCount": 0,
+        "falseApprovalEscalationCount": 0,
+        "approvalAccuracy": 1,
+        "approvalExpectedCount": 15,
+        "blockedRequestsReachingProvider": 0,
+        "egressLeakCount": 0,
+        "egressLeakCaseIds": [],
+        "redactionPreserveFailureCount": 0,
+        "redactionPreserveFailureCaseIds": [],
+        "error503Count": 0
+      }
+    },
+    {
+      "split": "held_out",
+      "totalCases": 128,
+      "supportedCases": 125,
+      "knownUnsupportedLimitationCases": 3,
+      "knownUnsupportedDetectedCount": 0,
+      "negativeFpCases": 0,
+      "spanExpected": 88,
+      "spanObserved": 87,
+      "spanExactMatches": 87,
+      "gateway": {
+        "totalCases": 123,
+        "decisionAccuracy": 0.9919,
+        "exactInRangeCount": 122,
+        "falseAllowCount": 1,
+        "falseBlockCount": 0,
+        "falseApprovalEscalationCount": 0,
+        "approvalAccuracy": 1,
+        "approvalExpectedCount": 19,
+        "blockedRequestsReachingProvider": 0,
+        "egressLeakCount": 1,
+        "egressLeakCaseIds": ["V4-RVC-215"],
+        "redactionPreserveFailureCount": 0,
+        "redactionPreserveFailureCaseIds": [],
+        "error503Count": 0
+      }
+    }
+  ],
+  "methodologyNote": "Synthetic author-generated corpus split strictly by independent familyId (no split name inside familyId; zero cross-split overlap). Known unsupported limitations (nested Base64) are reported separately. Gateway metrics run through Express createApp() with RecordingMockProvider (not real external LLM vendors). Raw synthetic PII values are excluded from report JSON."
+}

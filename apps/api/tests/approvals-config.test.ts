@@ -110,3 +110,18 @@ describe('resolveApprovalKeyConfig', () => {
     ).toThrow(/Ed25519/i);
   });
 });
+
+it('rejects a missing or mismatched active verifier during rotation and accepts overlapping keyrings', () => {
+  const old = generateEd25519Pair(),
+    active = generateEd25519Pair();
+  const configure = (ring: Record<string, string>) =>
+    resolveApprovalKeyConfig({
+      APPROVAL_SIGNING_KEY_ID: 'new',
+      APPROVAL_PRIVATE_KEY_PEM: active.privateKeyPem,
+      APPROVAL_PUBLIC_KEYS_JSON: JSON.stringify(ring),
+    });
+  expect(() => configure({ old: old.publicKeyPem })).toThrow(/match/);
+  expect(() => configure({ new: old.publicKeyPem })).toThrow(/match/);
+  const { signer, verifier } = configure({ old: old.publicKeyPem, new: active.publicKeyPem });
+  expect(verifier?.verify(signer?.sign(makeSampleClaims()) ?? '').ok).toBe(true);
+});

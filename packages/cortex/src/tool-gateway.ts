@@ -1,4 +1,9 @@
 import {
+  createPostgresLexiconRetriever,
+  createLocalHashEmbeddingProvider,
+  type CreatePostgresLexiconRetrieverOptions,
+} from '@vajra/lexicon';
+import {
   consentLookupToolInputSchema,
   consentLookupToolOutputSchema,
   cortexToolNameSchema,
@@ -44,6 +49,40 @@ export interface CortexToolHandlers {
     input: LexiconSearchHandlerInput,
   ) => Promise<readonly RetrievedPassage[]>;
   readonly lookupConsent: (input: ConsentLookupHandlerInput) => Promise<CortexConsentSummary>;
+}
+
+/** Serve effective tenant policy from the local full-text index. No embedding API or reranker. */
+export function createCortexPolicySearch(
+  pool: CreatePostgresLexiconRetrieverOptions['pool'],
+  publicOnly: boolean,
+): CortexToolHandlers['searchLexicon'] {
+  const embeddingProvider = createLocalHashEmbeddingProvider();
+  const retriever = createPostgresLexiconRetriever({
+    pool,
+    embeddingProvider,
+    providerPolicy: null,
+  });
+  const { embeddingModel, embeddingVersion } = embeddingProvider.metadata;
+  return async ({ tenantId, query, topK, jurisdiction, classifications }) => {
+    // Keep only policy keywords and identifier types from the agent's metadata query.
+    const terms = [
+      ...new Set(
+        query.toLowerCase().match(/\b(?:in_[a-z_]+|obfuscated|redaction|approval|privacy)\b/g) ??
+          [],
+      ),
+    ].map((term) => term.replace(/^in_/, '').replaceAll('_', ' '));
+    const result = await retriever.retrieve({
+      tenantId,
+      query: terms.length ? terms.join(' OR ') : 'personal data',
+      jurisdiction,
+      topK,
+      mode: 'sparse_fts',
+      classifications: publicOnly ? classifications.filter((v) => v === 'public') : classifications,
+      embeddingModel,
+      embeddingVersion,
+    });
+    return result.passages;
+  };
 }
 
 export interface CreateCortexToolGatewayOptions {

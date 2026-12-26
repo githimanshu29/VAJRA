@@ -2,6 +2,7 @@ import { authorizeSingleProvider, type ProviderPolicy } from '@vajra/shared-type
 import {
   CortexAdapterError,
   type CortexAgentCallResult,
+  type CortexAdapterContext,
   type CortexModelAdapter,
 } from './adapters.js';
 
@@ -151,24 +152,19 @@ export function createFailoverCortexAdapter(
   } => {
     const { candidates: eligible, primaryIds } = authorizeCandidates();
     const now = Date.now();
-    const ready: NamedCortexAdapter[] = [];
-    const cooling: NamedCortexAdapter[] = [];
-    for (const item of eligible) {
-      const until = cooldownUntil.get(item.id) ?? 0;
-      if (until <= now) {
-        ready.push(item);
-      } else {
-        cooling.push(item);
-      }
-    }
-    // If all eligible providers are cooling down, still try them in order so recovery is possible.
-    return {
-      candidates: ready.length > 0 ? [...ready, ...cooling] : cooling,
-      primaryIds,
-    };
+    const ready = eligible.filter((item) => (cooldownUntil.get(item.id) ?? 0) <= now);
+    if (!ready.length)
+      throw new CortexAdapterError(
+        'execution_failure',
+        'providers_cooling_down',
+        'Cortex providers are cooling down.',
+        false,
+      );
+    return { candidates: ready, primaryIds };
   };
 
   const runWithFailover = async (
+    ctx: CortexAdapterContext,
     invoke: (adapter: CortexModelAdapter) => Promise<CortexAgentCallResult>,
   ): Promise<CortexAgentCallResult> => {
     const { candidates, primaryIds } = orderedCandidates();
@@ -190,28 +186,35 @@ export function createFailoverCortexAdapter(
           );
         }
       }
+      if (ctx.signal?.aborted || (i > 0 && ctx.reserveFallback?.() === false))
+        throw new CortexAdapterError(
+          'execution_failure',
+          'dispatch_cancelled',
+          'No remaining attempt budget.',
+          false,
+        );
+      const previous = candidates[i - 1];
+      if (previous)
+        options.onFailover?.({
+          fromProvider: previous.id,
+          toProvider: current.id,
+          reason: lastError instanceof CortexAdapterError ? lastError.safeCode : 'transient_error',
+        });
       try {
         const res = await invoke(current.adapter);
-        cooldownUntil.delete(current.id);
+        // A successful sibling must not erase a more recent rate limit.
+        if ((cooldownUntil.get(current.id) ?? 0) <= Date.now()) cooldownUntil.delete(current.id);
         return res;
       } catch (err) {
         lastError = err;
         const next = candidates[i + 1];
-        if (!shouldFailoverCortexError(err) || next === undefined) {
-          throw err;
-        }
+        if (!shouldFailoverCortexError(err)) throw err;
+        if (cooldownMs > 0) cooldownUntil.set(current.id, Date.now() + cooldownMs);
+        if (!next) throw err;
         const nextRole = primaryIds.has(next.id) ? 'primary' : 'fallback';
         if (hasPolicyCheck && !authorizeSingleProvider(policy, next.id, nextRole).ok) {
           throw err;
         }
-        if (cooldownMs > 0) {
-          cooldownUntil.set(current.id, Date.now() + cooldownMs);
-        }
-        options.onFailover?.({
-          fromProvider: current.id,
-          toProvider: next.id,
-          reason: err instanceof CortexAdapterError ? err.safeCode : 'transient_error',
-        });
       }
     }
 
@@ -221,9 +224,9 @@ export function createFailoverCortexAdapter(
   return {
     adapterId: `failover(${options.adapters.map((a) => a.id).join('->')})`,
     adapterVersion: '1.0.0',
-    runClassifier: (ctx) => runWithFailover((a) => a.runClassifier(ctx)),
-    runPolicyAnalyst: (ctx) => runWithFailover((a) => a.runPolicyAnalyst(ctx)),
-    runRiskAssessor: (ctx) => runWithFailover((a) => a.runRiskAssessor(ctx)),
-    runRemediation: (ctx) => runWithFailover((a) => a.runRemediation(ctx)),
+    runClassifier: (ctx) => runWithFailover(ctx, (a) => a.runClassifier(ctx)),
+    runPolicyAnalyst: (ctx) => runWithFailover(ctx, (a) => a.runPolicyAnalyst(ctx)),
+    runRiskAssessor: (ctx) => runWithFailover(ctx, (a) => a.runRiskAssessor(ctx)),
+    runRemediation: (ctx) => runWithFailover(ctx, (a) => a.runRemediation(ctx)),
   };
 }

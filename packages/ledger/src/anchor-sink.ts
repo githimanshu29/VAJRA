@@ -257,6 +257,15 @@ export async function runTenantAnchorCycle(input: {
   try {
     const existingAnchors = await input.readRepository.listAnchors(input.tenantId);
     const continuity = verifyAnchorContinuity(existingAnchors);
+    if (!continuity.continuous)
+      return {
+        status: 'failed',
+        tenantId: input.tenantId,
+        anchoredFromSeq: null,
+        anchoredToSeq: null,
+        lagEvents: 0,
+        errorCode: 'noncontiguous_anchor_history',
+      };
     const fromSeq = continuity.lastAnchoredSeq + 1;
     const page = await input.readRepository.listEvents({
       tenantId: input.tenantId,

@@ -1,12 +1,16 @@
 import path from 'node:path';
+import { createQuotaFetch } from './providers/quota-fetch.js';
 import { createPostgresApiKeyLookupRepository, createVerifiedKeyCache } from '@vajra/auth';
 import {
   createLogger,
   createScrubbedSentryReporter,
   createTelemetryRecorder,
+  ledgerStorage,
   loadEnv,
 } from '@vajra/config';
 import {
+  createCortexPolicySearch,
+  createDeterministicCortexAdapter,
   createLangSmithCompatibleTracer,
   createOpenAiCompatibleCortexAdapter,
   DEFAULT_CORTEX_PROMPT_VERSION,
@@ -14,6 +18,7 @@ import {
 } from '@vajra/cortex';
 import {
   createDbPool,
+  createPostgresQuotas,
   createPostgresApprovalRepository,
   createPostgresConsentRepository,
   createPostgresDeletionRepository,
@@ -22,7 +27,11 @@ import {
   createPostgresProviderPolicyRepository,
   createPostgresSentinelRepository,
 } from '@vajra/database';
-import { createLedgerRootVerifier, createPostgresLedgerRepository } from '@vajra/ledger';
+import {
+  createS3AnchorSink,
+  createLedgerRootVerifier,
+  createPostgresLedgerRepository,
+} from '@vajra/ledger';
 import { PiiInspectionPool } from '@vajra/pii-engine';
 import { createApp, SERVICE_NAME, SERVICE_VERSION } from './app.js';
 import { resolveApprovalKeyConfig } from './approvals-config.js';
@@ -75,7 +84,22 @@ const authCache =
       })
     : undefined;
 
+const quotas = pool
+  ? createPostgresQuotas(pool, {
+      windowMs: env.RATE_LIMIT_WINDOW_MS,
+      tenantLimit: env.RATE_LIMIT_TENANT_MAX_REQUESTS,
+      keyLimit: env.RATE_LIMIT_API_KEY_MAX_REQUESTS,
+      providerRpm: { groq: env.GROQ_MAX_RPM, gemini: env.GEMINI_MAX_RPM },
+    })
+  : undefined;
+
 // Configure Groq + Gemini multi-provider failover (never logs keys).
+if (
+  env.CORTEX_MODE === 'live' &&
+  (env.CORTEX_MAX_COST_USD ?? 0) > 0 &&
+  (!env.CORTEX_LLM_INPUT_COST_PER_1K || !env.CORTEX_LLM_OUTPUT_COST_PER_1K)
+)
+  throw new Error('Set positive Cortex input and output pricing before enabling a cost limit.');
 const configuredProviders: NamedLlmProvider[] = [];
 const configuredCortexAdapters: NamedCortexAdapter[] = [];
 
@@ -83,6 +107,9 @@ if (env.GROQ_API_KEY !== undefined) {
   configuredProviders.push(
     createOpenAiCompatibleProvider({
       providerId: 'groq',
+      fetchImpl: quotas
+        ? createQuotaFetch('groq', quotas, env.LLM_FAILOVER_COOLDOWN_MS)
+        : undefined,
       baseUrl: env.GROQ_BASE_URL,
       apiKey: env.GROQ_API_KEY,
       defaultModel: env.GROQ_MODEL,
@@ -92,9 +119,14 @@ if (env.GROQ_API_KEY !== undefined) {
   configuredCortexAdapters.push({
     id: 'groq',
     adapter: createOpenAiCompatibleCortexAdapter({
+      fetchImpl: quotas
+        ? createQuotaFetch('groq', quotas, env.LLM_FAILOVER_COOLDOWN_MS)
+        : undefined,
       baseUrl: env.GROQ_BASE_URL,
       apiKey: env.GROQ_API_KEY,
       model: env.GROQ_MODEL,
+      inputCostPer1kUsd: env.CORTEX_LLM_INPUT_COST_PER_1K || undefined,
+      outputCostPer1kUsd: env.CORTEX_LLM_OUTPUT_COST_PER_1K || undefined,
       promptVersion: env.CORTEX_LLM_PROMPT_VERSION ?? DEFAULT_CORTEX_PROMPT_VERSION,
       timeoutMs: env.CORTEX_LLM_TIMEOUT_MS ?? env.LLM_PROVIDER_TIMEOUT_MS,
     }),
@@ -105,6 +137,9 @@ if (env.GEMINI_API_KEY !== undefined) {
   configuredProviders.push(
     createOpenAiCompatibleProvider({
       providerId: 'gemini',
+      fetchImpl: quotas
+        ? createQuotaFetch('gemini', quotas, env.LLM_FAILOVER_COOLDOWN_MS)
+        : undefined,
       baseUrl: env.GEMINI_BASE_URL,
       apiKey: env.GEMINI_API_KEY,
       defaultModel: env.GEMINI_MODEL,
@@ -114,15 +149,22 @@ if (env.GEMINI_API_KEY !== undefined) {
   configuredCortexAdapters.push({
     id: 'gemini',
     adapter: createOpenAiCompatibleCortexAdapter({
+      fetchImpl: quotas
+        ? createQuotaFetch('gemini', quotas, env.LLM_FAILOVER_COOLDOWN_MS)
+        : undefined,
       baseUrl: env.GEMINI_BASE_URL,
       apiKey: env.GEMINI_API_KEY,
       model: env.GEMINI_MODEL,
+      inputCostPer1kUsd: env.CORTEX_LLM_INPUT_COST_PER_1K || undefined,
+      outputCostPer1kUsd: env.CORTEX_LLM_OUTPUT_COST_PER_1K || undefined,
       promptVersion: env.CORTEX_LLM_PROMPT_VERSION ?? DEFAULT_CORTEX_PROMPT_VERSION,
       timeoutMs: env.CORTEX_LLM_TIMEOUT_MS ?? env.LLM_PROVIDER_TIMEOUT_MS,
     }),
   });
 }
 
+if (env.CORTEX_MODE === 'live' && configuredCortexAdapters.length === 0)
+  throw new Error('Live Cortex requires Groq or Gemini credentials.');
 const provider =
   configuredProviders.length > 0
     ? createFailoverLlmProvider({
@@ -163,6 +205,8 @@ const ledgerRootVerifier =
       })
     : undefined;
 
+const storage = ledgerStorage(env);
+const anchorSink = storage ? await createS3AnchorSink(storage) : undefined;
 const app = createApp({
   logger,
   telemetry,
@@ -171,7 +215,21 @@ const app = createApp({
   ...(configuredCortexAdapters.length > 0
     ? {
         cortex: {
-          adapters: configuredCortexAdapters,
+          ...(env.CORTEX_MODE === 'live'
+            ? { adapters: configuredCortexAdapters }
+            : { adapter: createDeterministicCortexAdapter({ simulateUsage: false }) }),
+          searchLexicon: pool
+            ? createCortexPolicySearch(pool, env.CORTEX_MODE === 'live')
+            : undefined,
+          budget: {
+            maxRetries: env.CORTEX_MAX_RETRIES,
+            maxModelCalls: env.CORTEX_MAX_MODEL_CALLS,
+            maxTokens: env.CORTEX_MAX_TOKENS,
+            maxWallClockMs: env.CORTEX_MAX_WALL_CLOCK_MS,
+            ...(env.CORTEX_MODE === 'live' && env.CORTEX_MAX_COST_USD !== undefined
+              ? { maxCostUsd: env.CORTEX_MAX_COST_USD }
+              : {}),
+          },
           cooldownMs: env.LLM_FAILOVER_COOLDOWN_MS,
           onFailover: (event) => {
             logger.warn(event, 'cortex_provider_failover');
@@ -182,6 +240,7 @@ const app = createApp({
     : {}),
   bodyLimit: env.REQUEST_BODY_LIMIT,
   trustProxy: env.TRUST_PROXY,
+  sharedQuotas: quotas,
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMaxRequests: env.RATE_LIMIT_MAX_REQUESTS,
   rateLimitTenantMaxRequests: env.RATE_LIMIT_TENANT_MAX_REQUESTS,
@@ -214,14 +273,23 @@ const app = createApp({
         },
         ledger: {
           repository: createPostgresLedgerRepository(pool),
+          anchorSink,
           ...(ledgerRootVerifier !== undefined ? { rootVerifier: ledgerRootVerifier } : {}),
         },
         deletions: createPostgresDeletionRepository(pool),
         readinessChecks: {
-          database: async () => {
-            await pool.query('SELECT 1');
-            return true;
-          },
+          database: () => quotas?.ready() ?? false,
+          chatProvider: () => configuredProviders.length > 0,
+          ...(env.VAJRA_ENV === 'production' ||
+          env.VAJRA_ENV === 'staging' ||
+          env.NODE_ENV === 'production'
+            ? {
+                approvalKeys: () =>
+                  approvalKeys.signer !== undefined && approvalKeys.verifier !== undefined,
+                ledger: () => ledgerRootVerifier !== undefined && anchorSink !== undefined,
+                principalRefs: () => env.PRINCIPAL_REF_SECRET !== undefined,
+              }
+            : {}),
         },
       }
     : {

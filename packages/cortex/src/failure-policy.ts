@@ -78,6 +78,8 @@ export interface InvokeValidatedOptions<T> {
   readonly maxRetries: number;
   readonly deadlineMs: number;
   readonly parentSignal?: AbortSignal | undefined;
+  readonly reserveRetry?: (() => boolean) | undefined;
+  readonly onUsage?: ((result: CortexAgentCallResult) => boolean) | undefined;
   readonly invoke: (ctx: {
     readonly signal: AbortSignal;
     readonly repairHint?: string | undefined;
@@ -116,6 +118,17 @@ export async function invokeValidatedAgentWithRetry<T>(
       };
     }
 
+    if (attempt > 0 && options.reserveRetry?.() === false)
+      return {
+        ok: false,
+        failureKind: 'budget_exceeded',
+        tokensUsed: totalTokens,
+        inputTokens: totalInputTokens,
+        outputTokens: totalOutputTokens,
+        retriesUsed,
+        attemptsUsed,
+        invalidCount: 0,
+      };
     attemptsUsed += 1;
     if (attempt > 0) {
       retriesUsed += 1;
@@ -175,9 +188,11 @@ export async function invokeValidatedAgentWithRetry<T>(
           return {
             ok: false,
             failureKind:
-              err.errorClass === 'recoverable_model' && !err.retryable
-                ? 'invalid_agent_output'
-                : 'adapter_error',
+              err.safeCode === 'provider_timeout_or_abort'
+                ? 'timeout'
+                : err.errorClass === 'recoverable_model' && !err.retryable
+                  ? 'invalid_agent_output'
+                  : 'adapter_error',
             tokensUsed: totalTokens,
             inputTokens: totalInputTokens,
             outputTokens: totalOutputTokens,
@@ -219,6 +234,17 @@ export async function invokeValidatedAgentWithRetry<T>(
     totalInputTokens += rawResult.inputTokens ?? rawResult.tokensUsed;
     totalOutputTokens += rawResult.outputTokens ?? 0;
 
+    if (options.onUsage?.(rawResult) === false)
+      return {
+        ok: false,
+        failureKind: 'budget_exceeded',
+        tokensUsed: totalTokens,
+        inputTokens: totalInputTokens,
+        outputTokens: totalOutputTokens,
+        retriesUsed,
+        attemptsUsed,
+        invalidCount: 0,
+      };
     const parsed = options.schema.safeParse(rawResult.output);
     if (parsed.success) {
       return {

@@ -8,7 +8,12 @@ import {
   type RiskAssessorOutput,
 } from '@vajra/shared-types';
 import { maxRestriction } from '@vajra/warden';
-import { CortexAdapterError, type CortexModelAdapter } from './adapters.js';
+import {
+  decisionForFailure,
+  invokeValidatedAgentWithRetry,
+  type CortexFailureKind,
+} from './failure-policy.js';
+import type { CortexModelAdapter } from './adapters.js';
 import type { CortexToolGateway } from './tool-gateway.js';
 
 export interface RunSingleAgentInput {
@@ -25,8 +30,7 @@ export interface SingleAgentEvaluationResult {
   readonly baseDecision: DecisionLevel;
   readonly finalDecision: DecisionLevel;
   readonly failedClosed: boolean;
-  readonly failureReason:
-    'invalid_agent_output' | 'budget_exceeded' | 'timeout' | 'adapter_error' | null;
+  readonly failureReason: CortexFailureKind | null;
   readonly stepsUsed: number;
   readonly toolCallsUsed: number;
   readonly inputTokens: number;
@@ -52,10 +56,6 @@ export async function runSingleAgentEvaluation(
   const startedMs = nowMs();
   const state = cortexSanitizedStateSchema.parse(input.state);
   const budget = cortexBudgetSchema.parse(input.budget ?? {});
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, budget.maxWallClockMs);
 
   const finish = (
     finalDecision: DecisionLevel,
@@ -85,75 +85,41 @@ export async function runSingleAgentEvaluation(
     riskAssessor,
   });
 
-  try {
-    if (budget.maxSteps < 1) {
-      return finish('REQUIRE_HUMAN_APPROVAL', true, 'budget_exceeded', 0, 0, 0, 0, false, null);
-    }
-
-    const res = await input.adapter.runRiskAssessor({
-      state,
-      toolGateway: input.toolGateway,
-      signal: controller.signal,
-    });
-    const inTok = res.inputTokens ?? res.tokensUsed;
-    const outTok = res.outputTokens ?? 0;
-
-    if (res.tokensUsed > budget.maxTokens) {
-      return finish(
-        'REQUIRE_HUMAN_APPROVAL',
-        true,
-        'budget_exceeded',
-        1,
-        inTok,
-        outTok,
-        res.tokensUsed,
-        res.fromCassette === true,
-        null,
+  if (budget.maxCostUsd === 0)
+    return finish('REQUIRE_HUMAN_APPROVAL', true, 'budget_exceeded', 0, 0, 0, 0, false, null);
+  let fromCassette = false;
+  const result = await invokeValidatedAgentWithRetry({
+    schema: riskAssessorOutputSchema,
+    maxRetries: 0,
+    deadlineMs: startedMs + budget.maxWallClockMs,
+    invoke: ({ signal }) =>
+      input.adapter.runRiskAssessor({
+        state,
+        toolGateway: input.toolGateway,
+        signal,
+        reserveFallback: () => false,
+      }),
+    onUsage: (res) => {
+      fromCassette = res.fromCassette === true;
+      return (
+        res.tokensUsed <= budget.maxTokens &&
+        input.toolGateway.getCallCount() <= budget.maxToolCalls &&
+        (budget.maxCostUsd === undefined ||
+          (res.costUsd !== undefined && res.costUsd <= budget.maxCostUsd))
       );
-    }
-
-    const parsed = riskAssessorOutputSchema.safeParse(res.output);
-    if (!parsed.success) {
-      return finish(
-        'REQUIRE_HUMAN_APPROVAL',
-        true,
-        'invalid_agent_output',
-        1,
-        inTok,
-        outTok,
-        res.tokensUsed,
-        res.fromCassette === true,
-        null,
-      );
-    }
-
-    return finish(
-      parsed.data.recommendedDecision,
-      false,
-      null,
-      1,
-      inTok,
-      outTok,
-      res.tokensUsed,
-      res.fromCassette === true,
-      parsed.data,
-    );
-  } catch (err) {
-    const isTimeout =
-      controller.signal.aborted ||
-      (err instanceof CortexAdapterError && err.safeCode === 'provider_timeout_or_abort');
-    return finish(
-      'REQUIRE_HUMAN_APPROVAL',
-      true,
-      isTimeout ? 'timeout' : 'adapter_error',
-      1,
-      0,
-      0,
-      0,
-      false,
-      null,
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+  });
+  return finish(
+    result.ok
+      ? result.data.recommendedDecision
+      : decisionForFailure(state.baseDecision, result.failureKind),
+    !result.ok,
+    result.ok ? null : result.failureKind,
+    result.attemptsUsed,
+    result.inputTokens,
+    result.outputTokens,
+    result.tokensUsed,
+    fromCassette,
+    result.ok ? result.data : null,
+  );
 }

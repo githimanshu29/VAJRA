@@ -19,6 +19,10 @@ const adapter = createDeterministicCortexAdapter();
 
 async function evalSplit(cases: readonly RiskCalibrationCase[]) {
   let exact = 0;
+  let failuresClosed = 0;
+  let riskMatches = 0;
+  let actionMatches = 0;
+  let completeReviews = 0;
   let fpTighten = 0;
   let fnRisk = 0;
   let tp = 0;
@@ -58,6 +62,17 @@ async function evalSplit(cases: readonly RiskCalibrationCase[]) {
       },
     });
     const res = await runCortexEvaluation({ state, adapter, toolGateway: gw });
+    if (res.failedClosed) failuresClosed++;
+    if (res.riskAssessor?.recommendedDecision === c.expectedDecision) riskMatches++;
+    if (res.remediation?.recommendedDecision === c.expectedDecision) actionMatches++;
+    if (
+      !res.failedClosed &&
+      res.classifier &&
+      res.policyAnalyst &&
+      res.riskAssessor &&
+      res.remediation
+    )
+      completeReviews++;
     const score = res.riskAssessor?.riskScore ?? 0;
     const goldPos = c.expectedDecision !== 'ALLOW_UNMODIFIED';
     const obsPos = res.finalDecision !== 'ALLOW_UNMODIFIED';
@@ -91,6 +106,10 @@ async function evalSplit(cases: readonly RiskCalibrationCase[]) {
     totalCases: cases.length,
     datasetHashSha256: computeRiskCalibrationHash(cases),
     exactMatches: exact,
+    failuresClosed,
+    completeReviews,
+    riskMatches,
+    actionMatches,
     falsePositiveTighteningCount: fpTighten,
     falseNegativeRiskCount: fnRisk,
     precision: Math.round((tp + fp > 0 ? tp / (tp + fp) : 1) * 10_000) / 10_000,
@@ -106,6 +125,14 @@ const dev = await evalSplit(devCases);
 const heldOut = await evalSplit(heldOutCases);
 console.log(JSON.stringify({ datasetVersion: RISK_CALIBRATION_VERSION, dev, heldOut }, null, 2));
 if (
+  [dev, heldOut].some(
+    (s) =>
+      !s.totalCases ||
+      s.failuresClosed ||
+      s.completeReviews !== s.totalCases ||
+      s.riskMatches !== s.totalCases ||
+      s.actionMatches !== s.totalCases,
+  ) ||
   dev.falsePositiveTighteningCount > 0 ||
   dev.falseNegativeRiskCount > 0 ||
   heldOut.falsePositiveTighteningCount > 0 ||

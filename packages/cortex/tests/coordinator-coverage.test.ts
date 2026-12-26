@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   CortexAdapterError,
+  createFailoverCortexAdapter,
   createCortexToolGateway,
   createDeterministicCortexAdapter,
   runCortexEvaluation,
@@ -226,5 +227,290 @@ describe('Cortex coordinator branch coverage', () => {
     expect(rTight.failedClosed).toBe(false);
     expect(rTight.finalDecision).toBe('REQUIRE_HUMAN_APPROVAL');
     expect(rTight.remediation?.recommendedDecision).toBe('REQUIRE_HUMAN_APPROVAL');
+  });
+});
+
+describe('Launch safeguards', () => {
+  const state = makeState();
+  const base = createDeterministicCortexAdapter();
+  function evaluate(
+    adapter: CortexModelAdapter,
+    budget: Parameters<typeof runCortexEvaluation>[0]['budget'] = {},
+  ) {
+    return runCortexEvaluation({ state, adapter, toolGateway: makeGateway(state), budget });
+  }
+  it('reserves repairs before dispatch and includes malformed output in usage', async () => {
+    let calls = 0;
+    const result = await evaluate(
+      {
+        ...base,
+        runClassifier: () => {
+          calls++;
+          return Promise.resolve({ tokensUsed: 7, output: null });
+        },
+      },
+      { maxModelCalls: 3, maxRetries: 1 },
+    );
+    expect(calls).toBe(1);
+    expect(result).toMatchObject({
+      modelCallsUsed: 3,
+      tokensUsed: 183,
+      failureReason: 'budget_exceeded',
+      retriesUsed: 0,
+    });
+  });
+  it('charges the repair and stops before the fifth call', async () => {
+    let calls = 0;
+    const result = await evaluate(
+      {
+        ...base,
+        runClassifier: (ctx) =>
+          ++calls === 1
+            ? Promise.resolve({ tokensUsed: 7, output: null })
+            : base.runClassifier(ctx),
+      },
+      { maxModelCalls: 4, maxRetries: 1 },
+    );
+    expect(result).toMatchObject({
+      modelCallsUsed: 4,
+      tokensUsed: 247,
+      failureReason: 'budget_exceeded',
+      retriesUsed: 1,
+      remediation: null,
+    });
+  });
+  it('does not allow failover to bypass the shared call limit', async () => {
+    let fallbacks = 0;
+    const adapter = createFailoverCortexAdapter({
+      adapters: [
+        {
+          id: 'a',
+          adapter: {
+            ...base,
+            runClassifier: () =>
+              Promise.reject(
+                new CortexAdapterError(
+                  'execution_failure',
+                  'provider_network_error',
+                  'offline',
+                  true,
+                ),
+              ),
+          },
+        },
+        {
+          id: 'b',
+          adapter: {
+            ...base,
+            runClassifier: (ctx) => {
+              fallbacks++;
+              return base.runClassifier(ctx);
+            },
+          },
+        },
+      ],
+    });
+    expect(await evaluate(adapter, { maxModelCalls: 3, maxRetries: 0 })).toMatchObject({
+      failureReason: 'budget_exceeded',
+      modelCallsUsed: 3,
+    });
+    expect(fallbacks).toBe(0);
+  });
+  it('stops at zero cost, and fails closed on missing pricing', async () => {
+    expect(await evaluate(base, { maxCostUsd: 0 })).toMatchObject({
+      failureReason: 'budget_exceeded',
+      modelCallsUsed: 0,
+    });
+    expect(await evaluate(base, { maxCostUsd: 1 })).toMatchObject({
+      failureReason: 'budget_exceeded',
+      remediation: null,
+      costUsd: null,
+    });
+  });
+  it('stops before remediation at the exact cost threshold', async () => {
+    const result = await evaluate(
+      {
+        ...base,
+        runClassifier: async (ctx) => ({ ...(await base.runClassifier(ctx)), costUsd: 0.01 }),
+        runRiskAssessor: async (ctx) => ({ ...(await base.runRiskAssessor(ctx)), costUsd: 0.01 }),
+        runPolicyAnalyst: async (ctx) => ({ ...(await base.runPolicyAnalyst(ctx)), costUsd: 0.01 }),
+      },
+      { maxCostUsd: 0.03 },
+    );
+    expect(result).toMatchObject({
+      failureReason: 'budget_exceeded',
+      modelCallsUsed: 3,
+      remediation: null,
+      costUsd: 0.03,
+    });
+  });
+  it.each(['runClassifier', 'runRemediation'] as const)(
+    'keeps a validated BLOCK when %s fails',
+    async (method) => {
+      const result = await evaluate(
+        {
+          ...base,
+          runRiskAssessor: () =>
+            Promise.resolve({
+              tokensUsed: 10,
+              output: {
+                agentId: 'risk_assessor',
+                riskLevel: 'critical',
+                riskScore: 1,
+                riskFactors: ['secret'],
+                recommendedDecision: 'BLOCK',
+              },
+            }),
+          [method]: () => Promise.reject(new Error('Unavailable')),
+        },
+        { maxRetries: 0 },
+      );
+      expect(result).toMatchObject({
+        failedClosed: true,
+        finalDecision: 'BLOCK',
+        failureReason: 'adapter_error',
+      });
+    },
+  );
+});
+
+it('suppresses new attempts until the last throttled provider recovers', async () => {
+  const state = makeState();
+  let calls = 0;
+  const adapter = createFailoverCortexAdapter({
+    adapters: [
+      {
+        id: 'p',
+        adapter: {
+          ...createDeterministicCortexAdapter(),
+          runClassifier: () => {
+            calls++;
+            return Promise.reject(
+              new CortexAdapterError('recoverable_model', 'provider_http_429', 'slow down', true),
+            );
+          },
+        },
+      },
+    ],
+  });
+  const ctx = { state, toolGateway: makeGateway(state) };
+  await expect(adapter.runClassifier(ctx)).rejects.toMatchObject({ safeCode: 'provider_http_429' });
+  await expect(adapter.runClassifier(ctx)).rejects.toMatchObject({
+    safeCode: 'providers_cooling_down',
+  });
+  expect(calls).toBe(1);
+});
+
+it('fails closed when an agent returns valid output after a policy lookup outage', async () => {
+  const state = makeState();
+  const toolGateway = createCortexToolGateway({
+    tenantId: state.tenantId,
+    jurisdiction: state.jurisdiction,
+    dataPrincipalRef: null,
+    registeredPurpose: state.registeredPurpose,
+    policyVersion: state.policyVersion,
+    activeRuleIds: state.baseRuleIds,
+    maxToolCalls: 4,
+    handlers: {
+      searchLexicon: () => Promise.reject(new Error('unavailable')),
+      lookupConsent: () => Promise.resolve(state.consentSummary),
+    },
+  });
+  expect(
+    await runCortexEvaluation({ state, adapter: createDeterministicCortexAdapter(), toolGateway }),
+  ).toMatchObject({
+    failedClosed: true,
+    finalDecision: 'REQUIRE_HUMAN_APPROVAL',
+    failureReason: 'adapter_error',
+    remediation: null,
+  });
+});
+
+it('blocks the combination of evasion and withdrawn consent before vendor dispatch', async () => {
+  const state = {
+    ...makeState(),
+    obfuscationDetected: true,
+    consentSummary: {
+      hasActiveConsent: false,
+      consentStatus: 'withdrawn' as const,
+      purpose: 'kyc_support',
+      source: 'structured_db' as const,
+      consentRequiredForPurpose: true,
+    },
+  };
+  const result = await runCortexEvaluation({
+    state,
+    adapter: createDeterministicCortexAdapter(),
+    toolGateway: makeGateway(state),
+    enforceLocalFloor: true,
+  });
+  expect(result).toMatchObject({
+    finalDecision: 'BLOCK',
+    stepsUsed: 0,
+    modelCallsUsed: 0,
+    tokensUsed: 0,
+    failedClosed: false,
+  });
+  const missing = {
+    ...state,
+    consentSummary: {
+      ...state.consentSummary,
+      consentStatus: 'missing' as const,
+      consentRequiredForPurpose: false,
+    },
+  };
+  expect(
+    (
+      await runCortexEvaluation({
+        state: missing,
+        adapter: createDeterministicCortexAdapter(),
+        toolGateway: makeGateway(missing),
+        enforceLocalFloor: true,
+      })
+    ).finalDecision,
+  ).toBe('REQUIRE_HUMAN_APPROVAL');
+});
+it('rejects contradictory actions even with schema-valid remediation', async () => {
+  const state = makeState();
+  const adapter = {
+    ...createDeterministicCortexAdapter(),
+    runRemediation: () =>
+      Promise.resolve({
+        tokensUsed: 7,
+        output: {
+          agentId: 'remediation',
+          recommendedDecision: 'ALLOW_REDACTED',
+          requiresHumanApproval: false,
+          proposedActions: ['allow_as_is'],
+          rationaleCodes: [],
+          ruleIds: [],
+        },
+      }),
+  };
+  expect(
+    await runCortexEvaluation({ state, adapter, toolGateway: makeGateway(state) }),
+  ).toMatchObject({
+    failedClosed: true,
+    failureReason: 'invalid_agent_output',
+    finalDecision: 'REQUIRE_HUMAN_APPROVAL',
+  });
+});
+it('rejects denied remediation tools even if the adapter conceals the denial', async () => {
+  const state = makeState(),
+    base = createDeterministicCortexAdapter();
+  const result = await runCortexEvaluation({
+    state,
+    adapter: {
+      ...base,
+      runRemediation: async (ctx) => {
+        await ctx.toolGateway.invoke('remediation', 'consent_lookup', {});
+        return base.runRemediation(ctx);
+      },
+    },
+    toolGateway: makeGateway(state),
+  });
+  expect(result).toMatchObject({
+    failureReason: 'security_boundary_violation',
+    finalDecision: 'BLOCK',
   });
 });

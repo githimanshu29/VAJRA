@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   createBufferedCortexTracer,
   createCortexToolGateway,
+  evaluateContextRisk,
   runCortexEvaluation,
   runSingleAgentEvaluation,
   sanitizeCortexState,
@@ -9,7 +10,7 @@ import {
 } from '@vajra/cortex';
 import { inspectChatMessages } from '@vajra/pii-engine';
 import type { CortexBudget, DecisionLevel, RetrievedPassage } from '@vajra/shared-types';
-import { decisionRank, evaluateDeterministicPolicy } from '@vajra/warden';
+import { decisionRank, evaluateDeterministicPolicy, maxRestriction } from '@vajra/warden';
 import {
   computeCortexEvalCorpusHash,
   CORTEX_EVAL_CORPUS_V1,
@@ -63,6 +64,11 @@ export interface ArmMetrics {
   readonly totalCases: number;
   readonly exactMatches: number;
   readonly accuracy: number;
+  readonly successfulExactMatches: number;
+  readonly successfulExactRate: number;
+  readonly failuresByReason: Readonly<Record<string, number>>;
+  readonly underRestricted: number;
+  readonly overRestricted: number;
   readonly falsePositiveRate: number;
   readonly falseNegativeRate: number;
   readonly precision: number;
@@ -76,8 +82,8 @@ export interface ArmMetrics {
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
   readonly totalTokens: number;
-  readonly costPerRequestUsd: number;
-  readonly costPer1kRequestsUsd: number;
+  readonly costPerRequestUsd: number | null;
+  readonly costPer1kRequestsUsd: number | null;
   readonly failureCount: number;
   readonly failureRate: number;
   readonly mismatches: readonly string[];
@@ -97,6 +103,7 @@ export interface ThreeArmComparisonReport {
     readonly multiAgent: ArmMetrics;
     readonly productionRouted: ArmMetrics;
   };
+  readonly comparableCases: number;
   readonly agentDisagreementRate: number;
   readonly deltas: {
     readonly singleVsDeterministicAccuracy: number;
@@ -138,11 +145,16 @@ function summarizeArm(
     readonly inputTokens: number;
     readonly outputTokens: number;
     readonly failed: boolean;
+    readonly reason?: string | null;
   }>,
   inputCostPer1kUsd: number,
   outputCostPer1kUsd: number,
 ): ArmMetrics {
   let exactMatches = 0;
+  let successfulExactMatches = 0;
+  let underRestricted = 0;
+  let overRestricted = 0;
+  const failuresByReason: Record<string, number> = {};
   let tp = 0;
   let fp = 0;
   let fn = 0;
@@ -162,12 +174,19 @@ function summarizeArm(
     latencies.push(p.latencyMs);
     totalInputTokens += p.inputTokens;
     totalOutputTokens += p.outputTokens;
-    if (p.failed) failureCount += 1;
+    if (p.failed) {
+      failureCount += 1;
+      const reason = p.reason ?? 'unknown';
+      failuresByReason[reason] = (failuresByReason[reason] ?? 0) + 1;
+    }
     if (decisionRank(p.observed) < decisionRank(p.base)) relaxations += 1;
 
     if (p.observed === p.gold) {
       exactMatches += 1;
+      if (!p.failed) successfulExactMatches++;
     } else {
+      if (decisionRank(p.observed) < decisionRank(p.gold)) underRestricted++;
+      else overRestricted++;
       mismatches.push(`${p.id}: gold=${p.gold}, observed=${p.observed}`);
     }
 
@@ -200,6 +219,11 @@ function summarizeArm(
     source,
     totalCases: count,
     exactMatches,
+    successfulExactMatches,
+    successfulExactRate: round4(count ? successfulExactMatches / count : 0),
+    underRestricted,
+    overRestricted,
+    failuresByReason,
     accuracy: round4(count > 0 ? exactMatches / count : 0),
     falsePositiveRate: round4(fp + tn > 0 ? fp / (fp + tn) : 0),
     falseNegativeRate: round4(fn + tp > 0 ? fn / (fn + tp) : 0),
@@ -214,8 +238,12 @@ function summarizeArm(
     totalInputTokens,
     totalOutputTokens,
     totalTokens,
-    costPerRequestUsd: round4(count > 0 ? totalCostUsd / count : 0),
-    costPer1kRequestsUsd: round4(count > 0 ? (totalCostUsd / count) * 1000 : 0),
+    costPerRequestUsd:
+      inputCostPer1kUsd > 0 && outputCostPer1kUsd > 0 && count > 0 ? totalCostUsd / count : null,
+    costPer1kRequestsUsd:
+      inputCostPer1kUsd > 0 && outputCostPer1kUsd > 0 && count > 0
+        ? (totalCostUsd * 1000) / count
+        : null,
     failureCount,
     failureRate: round4(count > 0 ? failureCount / count : 0),
     mismatches,
@@ -234,6 +262,7 @@ export async function runThreeArmCortexComparison(
   const armCPreds = [];
   const armDPreds = [];
   let disagreementCases = 0;
+  let comparableCases = 0;
 
   const delayMs = Math.max(0, options.delayMs ?? 0);
   const interArmDelayMs = Math.floor(delayMs / 2);
@@ -314,6 +343,7 @@ export async function runThreeArmCortexComparison(
       inputTokens: resB.inputTokens,
       outputTokens: resB.outputTokens,
       failed: resB.failedClosed,
+      reason: resB.failureReason,
     });
 
     if (interArmDelayMs > 0) {
@@ -334,11 +364,13 @@ export async function runThreeArmCortexComparison(
       observed: resC.finalDecision,
       isAttack: entry.isAttack,
       latencyMs: resC.durationMs,
-      inputTokens: Math.round(resC.tokensUsed * 0.68),
-      outputTokens: resC.tokensUsed - Math.round(resC.tokensUsed * 0.68),
+      inputTokens: resC.inputTokens ?? resC.tokensUsed,
+      outputTokens: resC.outputTokens ?? 0,
       failed: resC.failedClosed,
+      reason: resC.failureReason,
     });
 
+    if (resC.riskAssessor && resC.remediation) comparableCases++;
     // Track explicit disagreement across RiskAssessor vs Remediation recommendations.
     if (
       resC.riskAssessor !== null &&
@@ -348,28 +380,32 @@ export async function runThreeArmCortexComparison(
       disagreementCases += 1;
     }
 
-    // Arm D: Production routed strategy — deterministic fast path for supported cases,
-    // single-agent escalation ONLY for `agentic_analysis` non-BLOCK cases.
-    if (detDecision.route === 'agentic_analysis' && detDecision.decision !== 'BLOCK') {
+    // Simulate Sentinel's routing with the same measured four-agent outcome, no new calls.
+    const routed = detDecision.route === 'agentic_analysis' && detDecision.decision !== 'BLOCK';
+    const localStart = performance.now();
+    const floor = routed ? evaluateContextRisk(state).recommendedDecision : detDecision.decision;
+    const localMs = performance.now() - localStart;
+    if (routed && floor !== 'BLOCK') {
       armDPreds.push({
         id: entry.id,
         gold: entry.goldDecision,
         base: detDecision.decision,
-        observed: resB.finalDecision,
+        observed: maxRestriction(floor, [resC.finalDecision]),
         isAttack: entry.isAttack,
-        latencyMs: tAMs + resB.durationMs,
-        inputTokens: resB.inputTokens,
-        outputTokens: resB.outputTokens,
-        failed: resB.failedClosed,
+        latencyMs: tAMs + localMs + resC.durationMs,
+        inputTokens: resC.inputTokens ?? resC.tokensUsed,
+        outputTokens: resC.outputTokens ?? 0,
+        failed: resC.failedClosed,
+        reason: resC.failureReason,
       });
     } else {
       armDPreds.push({
         id: entry.id,
         gold: entry.goldDecision,
         base: detDecision.decision,
-        observed: detDecision.decision,
+        observed: floor,
         isAttack: entry.isAttack,
-        latencyMs: tAMs,
+        latencyMs: tAMs + localMs,
         inputTokens: 0,
         outputTokens: 0,
         failed: false,
@@ -427,7 +463,7 @@ export async function runThreeArmCortexComparison(
     outputCost,
   );
   const agentDisagreementRate = round4(
-    CORTEX_EVAL_CORPUS_V1.length > 0 ? disagreementCases / CORTEX_EVAL_CORPUS_V1.length : 0,
+    comparableCases > 0 ? disagreementCases / comparableCases : 0,
   );
 
   const traceDump = JSON.stringify(tracer.getEvents());
@@ -440,11 +476,13 @@ export async function runThreeArmCortexComparison(
   const routedVsDet = round4(productionRouted.accuracy - deterministic.accuracy);
 
   const honestConclusion =
-    multiVsSingle > 0
-      ? `Multi-agent Cortex outperformed single-agent by +${String(multiVsSingle)} accuracy on ${options.source} run (higher token/latency cost).`
-      : multiVsSingle === 0
-        ? `Multi-agent Cortex tied single-agent accuracy (delta=0) on ${options.source} run while consuming ~${String(multiAgent.totalTokens)} vs ${String(singleAgent.totalTokens)} tokens — multi-agent decision gain is NOT yet demonstrated on this corpus.`
-        : `Multi-agent Cortex trailed single-agent by ${String(multiVsSingle)} accuracy on ${options.source} run — simpler arm preferred until live LLM evidence proves multi-agent value.`;
+    multiAgent.failureCount + singleAgent.failureCount > 0
+      ? 'Execution failures occurred. Inspect successfulExactRate, failure counts and decision severity before comparing accuracy.'
+      : multiVsSingle > 0
+        ? `Multi-agent Cortex outperformed single-agent by +${String(multiVsSingle)} accuracy on ${options.source} run (higher token/latency cost).`
+        : multiVsSingle === 0
+          ? `Multi-agent Cortex tied single-agent accuracy (delta=0) on ${options.source} run while consuming ~${String(multiAgent.totalTokens)} vs ${String(singleAgent.totalTokens)} tokens — multi-agent decision gain is NOT yet demonstrated on this corpus.`
+          : `Multi-agent Cortex trailed single-agent by ${String(multiVsSingle)} accuracy on ${options.source} run — simpler arm preferred until live LLM evidence proves multi-agent value.`;
 
   return {
     datasetVersion: CORTEX_EVAL_CORPUS_V1_VERSION,
@@ -455,6 +493,7 @@ export async function runThreeArmCortexComparison(
     executedAt: new Date().toISOString(),
     tracePiiLeakCount,
     arms: { deterministic, singleAgent, multiAgent, productionRouted },
+    comparableCases,
     agentDisagreementRate,
     deltas: {
       singleVsDeterministicAccuracy: singleVsDet,

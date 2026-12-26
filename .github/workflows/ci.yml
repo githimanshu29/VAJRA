@@ -45,6 +45,9 @@ jobs:
       - name: Build web console
         run: npm run build:web
 
+      - name: Compare the browser engine against the server on synthetic messages
+        run: npx tsx scripts/engine-parity.mjs
+
       - name: Run unit tests
         run: npm run test:unit
 
@@ -56,6 +59,14 @@ jobs:
 
       - name: Run ShieldBench PII benchmark (EC-0003)
         run: npm run eval:pii
+
+      - name: Check gateway egress and offline Cortex regressions
+        run: |
+          npm run baseline:verify
+          npm run eval:pii:v4
+          npm run eval:cortex:deterministic
+          npm run eval:cortex:replay
+          npm run eval:risk
 
       - name: Run RedForge isolated adversarial smoke (EC-0009)
         run: npm run redforge:smoke

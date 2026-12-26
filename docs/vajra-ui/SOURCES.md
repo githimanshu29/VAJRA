@@ -1,0 +1,19 @@
+# Design sources and skill selection
+
+[Google’s workspace skill documentation](https://antigravity.google/docs/skills/) describes discovery under `.agents/skills/`. This directory is local and excluded from Git. The pinned links below let you read the design references without installing any skills. Local filenames refer to optional copies under `.agents/skills/vajra-ui/references/`.
+
+## Use one lens per decision
+
+| Stage       | Pinned upstream text                                                                                                                                         | Local reference     | What it should change                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Subject     | [Anthropic Frontend Design](https://github.com/anthropics/skills/blob/719bc4d770751e89b8937629f83a2f87bcdef070/skills/frontend-design/SKILL.md)              | frontend-design.md  | Derive the object, materials, typography and first action from the actual request. A generic service could not reuse the first screen unchanged.           |
+| Composition | [Taste](https://github.com/Leonxlnx/taste-skill/blob/033b4aa63209158a6a8dd90c8a20bc2e782efbca/skills/taste-skill/SKILL.md)                                   | taste.md            | Compare desktop and phone openings. Remove the loudest item competing with the message. Keep a single next experiment.                                     |
+| Workflow    | [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/2f9be02dc029aad58f3d3acb3538c7e2c3ec7846/.claude/skills/ui-ux-pro-max/SKILL.md) | ui-ux-pro-max.md    | Check form labels, touch targets, keyboard flow, error recovery and quantitative displays. Keep the agreed palette.                                        |
+| Object      | [Three.js Geometry](https://github.com/CloudAI-X/threejs-skills/blob/9dd1234d3a3bbc23be6d0d46bce63c2962b940c6/skills/threejs-geometry/SKILL.md)              | threejs-geometry.md | Shape the feed and the paper using mesh coordinates. Use local Three.js r188 directly. A single render loop owns the object.                               |
+| Critique    | [Impeccable](https://github.com/pbakaus/impeccable/blob/db524262c0fb5816e768eb54929d5ff7bcd0b143/.agents/skills/impeccable/SKILL.md)                         | impeccable.md       | Inspect the actual screenshots. Judge the story on immediate understanding and the console on accurate actions. Fix visible defects before adding effects. |
+
+## Why an experiment
+
+[Nicky Case on explorable explanations](https://blog.ncase.me/explorable-explanations/) informed the sequence. Give the visitor one causal change they can inspect before introducing the system. [Bartosz Ciechanowski’s Mechanical Watch](https://ciechanow.ski/mechanical-watch/) demonstrates how an object can explain a mechanism as the reader acts. VAJRA uses that relationship in a new object drawn from scratch. [Information is Beautiful’s breach visualization](https://informationisbeautiful.net/2024/updated-worlds-biggest-data-breaches-450-hacks-in-one-visualisation/) informed the separation of high-level comparison from underlying evidence.
+
+Avoid running every design skill on the same surface. The project-specific requirements, current contracts and measured behavior decide conflicts. In particular, do not pad the page to meet a template’s section count or add a different animation runtime for each section.

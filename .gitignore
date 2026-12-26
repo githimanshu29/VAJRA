@@ -1,13 +1,11 @@
-DPDP_Shield_Engineering_Specification_v1.md
-ENGINEERING_SPEC.md
-VAJRA_UI_GUIDE.md
-
 # Dependencies
 node_modules/
 
 # Build outputs
 dist/
 .next/
+apps/web/src/generated/
+ui-shots/
 next-env.d.ts
 *.tsbuildinfo
 
@@ -38,4 +36,14 @@ Thumbs.db
 *.swp
 *.swo
 
+# Local agent skills, working notes and practice tools
+/.agents/skills/
 explain/
+/VAJRA_INTERVIEW_GUIDE.md
+DPDP_Shield_Engineering_Specification_v1.md
+ENGINEERING_SPEC.md
+VAJRA_UI_GUIDE.md
+VAJRA-Antigravity-UI-Playbook/
+VAJRA_Antigravity_Master_Prompt.md
+VAJRA-Antigravity-UI-Playbook.zip
+new_frontend_approach/

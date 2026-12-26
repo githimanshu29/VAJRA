@@ -1,0 +1,28 @@
+{
+  "base": {
+    "path": "docs/baselines/pre-redforge-manifest.json",
+    "sha256": "9f35279b9870c73d0d14c13a3cbacf4f964e63d331d8fb1d1cbf77b671fcada0",
+    "bytes": 10700
+  },
+  "dependencyLockfile": {
+    "path": "package-lock.json",
+    "sha256": "85738f3d68f2c4e7d2275d3b6d8084bc1f32710369f490bca24a41d5aa8dd596",
+    "bytes": 446616
+  },
+  "promptVersions": [
+    {
+      "registry": "cortex-prompts-v1.1.0",
+      "path": "packages/cortex/src/live-adapter.ts",
+      "sha256": "bbe2eae67db081c249c39565467c4fa05312c34a0e6f4186e1d83c085c27026b",
+      "bytes": 14980
+    }
+  ],
+  "datasets": [
+    {
+      "datasetId": "pii-corpus-v4",
+      "path": "packages/shieldbench/src/datasets/pii-corpus-v4.ts",
+      "sha256": "e7db3dec307eacd690440c75544c8245f503a51605736b261256601eb26a0912",
+      "bytes": 68986
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { evaluateDeterministicPolicy, isActionablePiiFinding } from '@vajra/ward
 
 describe('@vajra/pii-engine v0.7.0 remediation regressions', () => {
   it('detects grouped/dashed PAN, odd phone groupings, 4-8 Aadhaar spacing, bank cue "is", and escalates combined ZW+Cyrillic+grouped evasion', () => {
-    expect(PII_ENGINE_VERSION).toBe('0.7.0');
+    expect(PII_ENGINE_VERSION).toBe('0.7.1');
 
     // Grouped and dashed PAN
     for (const raw of ['AB CPE 1234 F', 'ABC-PE-1234-F', 'AB-CP-E1234-F', 'A B C P E 1 2 3 4 F']) {
@@ -110,3 +110,14 @@ describe('@vajra/pii-engine v0.7.0 remediation regressions', () => {
     expect(inspectText('Order reference ORD-9876543210123 shipped.').findings).toEqual([]);
   });
 });
+
+it.each(['F 4321 EP CBA', 'F4321-EPCBA'])(
+  'masks just the reversed PAN after alphabetic cues (%s)',
+  (raw) => {
+    const text = 'Reversed PAN ' + raw + ' please check.';
+    const hits = inspectText(text).findings.filter(isActionablePiiFinding);
+    expect(redactText(text, hits, 'mask').redactedText).toBe(
+      'Reversed PAN [REDACTED_IN_PAN] please check.',
+    );
+  },
+);

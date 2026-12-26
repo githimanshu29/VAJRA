@@ -131,7 +131,27 @@ export async function verifyLedgerIntegrity(
   }
 
   let verifiedAnchorCount = 0;
+  let expectedAnchorStart = 1;
   for (const anchor of [...options.anchors].sort((a, b) => a.fromSeq - b.fromSeq)) {
+    if (
+      anchor.fromSeq !== expectedAnchorStart ||
+      anchor.toSeq - anchor.fromSeq + 1 !== anchor.eventCount
+    ) {
+      return failResult(
+        verifiedEventCount,
+        verifiedAnchorCount,
+        lastEventHash,
+        signaturesChecked,
+        externalAnchorsChecked,
+        {
+          code: 'anchor_range_missing_events',
+          seqNum: expectedAnchorStart,
+          anchorId: anchor.id,
+          message: 'Anchor ranges must be contiguous with an exact event count.',
+        },
+      );
+    }
+    expectedAnchorStart = anchor.toSeq + 1;
     const rangeHashes: string[] = [];
     for (let s = anchor.fromSeq; s <= anchor.toSeq; s += 1) {
       const ev = bySeq.get(s);
@@ -250,6 +270,8 @@ export async function verifyLedgerIntegrity(
         );
       }
       if (
+        receipt.anchorUri !== anchor.externalAnchorUri ||
+        receipt.signingKeyId !== anchor.signingKeyId ||
         receipt.tenantId !== anchor.tenantId ||
         receipt.fromSeq !== anchor.fromSeq ||
         receipt.toSeq !== anchor.toSeq ||

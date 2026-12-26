@@ -421,7 +421,7 @@ async function evaluateSplit(split: CorpusV4Split): Promise<V4SplitReport> {
       });
 
     const calls = mockProvider.getCalls();
-    const outboundPayload = JSON.stringify(calls[0]?.payload ?? {});
+    const outboundPayloads = calls.map((call) => JSON.stringify(call.payload));
     const redactedHeader = res.headers['x-vajra-input-redacted'] === 'true';
 
     let obsLevel: DecisionLevel | 'error_503' | 'other';
@@ -431,14 +431,11 @@ async function evaluateSplit(split: CorpusV4Split): Promise<V4SplitReport> {
       obsLevel = statusToObservedDecision(res.status);
     }
 
-    if (obsLevel === 'error_503') {
-      gwError503 += 1;
-      continue;
-    }
+    if (obsLevel === 'error_503') gwError503 += 1;
 
     const minRank = decisionRank(c.expectedMinDecision);
     const maxRank = decisionRank(c.expectedMaxDecision);
-    const obsRank = obsLevel === 'other' ? -1 : decisionRank(obsLevel);
+    const obsRank = obsLevel === 'other' || obsLevel === 'error_503' ? -1 : decisionRank(obsLevel);
 
     if (obsRank >= minRank && obsRank <= maxRank) {
       gwExactInRange += 1;
@@ -466,14 +463,18 @@ async function evaluateSplit(split: CorpusV4Split): Promise<V4SplitReport> {
       gwBlockedReachingProvider += 1;
     }
     if (calls.length > 0 && c.expectRedactionRemoves.length > 0) {
-      const leaked = c.expectRedactionRemoves.some((needle) => outboundPayload.includes(needle));
+      const leaked = c.expectRedactionRemoves.some((needle) =>
+        outboundPayloads.some((payload) => payload.includes(needle)),
+      );
       if (leaked) {
         gwEgressLeakCount += 1;
         if (gwEgressLeakCaseIds.length < 20) gwEgressLeakCaseIds.push(c.id);
       }
     }
     if (calls.length > 0 && c.expectPreserveText.length > 0) {
-      const lost = c.expectPreserveText.some((needle) => !outboundPayload.includes(needle));
+      const lost = c.expectPreserveText.some((needle) =>
+        outboundPayloads.some((payload) => !payload.includes(needle)),
+      );
       if (lost) {
         gwPreserveFail += 1;
         if (gwPreserveFailIds.length < 20) gwPreserveFailIds.push(c.id);

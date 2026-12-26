@@ -3,6 +3,10 @@ dist
 coverage
 reports
 .stryker-tmp
+apps/web/src/generated
+ui-shots
+.agents
+new_frontend_approach
 package-lock.json
 *.tsbuildinfo
 DPDP_Shield_Engineering_Specification_v1.md

@@ -5,6 +5,8 @@ import path from 'node:path';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'docs', 'baselines', 'pre-redforge-manifest.json');
+const LAUNCH_MODE = process.argv.includes('--launch');
+const RELEASE_PATH = 'docs/baselines/launch-2026-12-26.json';
 const WRITE_MODE = process.argv.includes('--write');
 
 function sha256Buffer(buf) {
@@ -218,7 +220,23 @@ function buildManifest() {
   };
 }
 
-if (WRITE_MODE) {
+// Keep the historical manifest intact. Record the new lockfile, prompts and v4 separately.
+if (WRITE_MODE && LAUNCH_MODE) {
+  const launch = {
+    base: hashFile('docs/baselines/pre-redforge-manifest.json'),
+    dependencyLockfile: hashFile('package-lock.json'),
+    promptVersions: [
+      { registry: 'cortex-prompts-v1.1.0', ...hashFile('packages/cortex/src/live-adapter.ts') },
+    ],
+    datasets: [
+      {
+        datasetId: 'pii-corpus-v4',
+        ...hashFile('packages/shieldbench/src/datasets/pii-corpus-v4.ts'),
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(REPO_ROOT, RELEASE_PATH), JSON.stringify(launch, null, 2) + '\n');
+} else if (WRITE_MODE) {
   const manifest = buildManifest();
   fs.mkdirSync(path.dirname(MANIFEST_PATH), { recursive: true });
   fs.writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
@@ -236,6 +254,14 @@ if (WRITE_MODE) {
   }
   const expected = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
   const mismatches = [];
+  if (LAUNCH_MODE) {
+    const launch = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, RELEASE_PATH), 'utf8'));
+    if (hashFile('docs/baselines/pre-redforge-manifest.json').sha256 !== launch.base.sha256)
+      mismatches.push('pre-redforge manifest changed');
+    expected.datasets.push(...launch.datasets);
+    expected.dependencyLockfile = launch.dependencyLockfile;
+    expected.promptVersions = launch.promptVersions;
+  }
 
   if (hashFile('package-lock.json').sha256 !== expected.dependencyLockfile.sha256) {
     mismatches.push('package-lock.json sha256 mismatch');
@@ -287,7 +313,7 @@ if (WRITE_MODE) {
     JSON.stringify(
       {
         passed: true,
-        manifest: 'docs/baselines/pre-redforge-manifest.json',
+        manifest: LAUNCH_MODE ? RELEASE_PATH : 'docs/baselines/pre-redforge-manifest.json',
         verifiedDatasets: expected.datasets.length,
         verifiedBaselines: expected.benchmarkBaselines.length,
         verifiedEvalCards: expected.evalCards.length,

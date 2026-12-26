@@ -52,6 +52,19 @@ describe('@vajra/cortex PII-scrubbed tracing (Slice 4D)', () => {
     expect(JSON.stringify(events)).not.toContain('ABCPZ1234K');
     expect(JSON.stringify(events)).not.toContain('9876543210');
 
+    expect(
+      scrubTracePayload({
+        inputTokens: 174,
+        outputTokens: 'secret',
+        tokensUsed: 120,
+        approvalToken: 101,
+      }),
+    ).toEqual({
+      inputTokens: 174,
+      outputTokens: '[REDACTED]',
+      tokensUsed: 120,
+      approvalToken: '[REDACTED]',
+    });
     let capturedBody = '';
     const fetchMock: typeof fetch = vi.fn((_input, init) => {
       capturedBody = typeof init?.body === 'string' ? init.body : '';
@@ -74,6 +87,10 @@ describe('@vajra/cortex PII-scrubbed tracing (Slice 4D)', () => {
       }),
     ).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }),
+    );
     expect(capturedBody).not.toContain('ABCPZ1234K');
   });
 });

@@ -100,7 +100,11 @@ if (mode === 'record-synthetic-fixture') {
     experimentId: 'cortex-three-arm-deterministic',
   });
   console.log(JSON.stringify(report, null, 2));
-  if (report.tracePiiLeakCount > 0 || report.arms.multiAgent.relaxationsBelowBase > 0) {
+  if (
+    report.tracePiiLeakCount ||
+    report.arms.multiAgent.successfulExactRate !== 1 ||
+    Object.values(report.arms).some((arm) => arm.relaxationsBelowBase || arm.failureCount)
+  ) {
     process.exitCode = 1;
   }
 } else if (mode === 'replay') {
@@ -116,6 +120,12 @@ if (mode === 'record-synthetic-fixture') {
     experimentId: 'cortex-three-arm-replay',
   });
   console.log(JSON.stringify(report, null, 2));
+  if (
+    report.tracePiiLeakCount ||
+    report.arms.multiAgent.successfulExactRate !== 1 ||
+    Object.values(report.arms).some((arm) => arm.relaxationsBelowBase || arm.failureCount)
+  )
+    process.exitCode = 1;
 } else if (mode === 'live') {
   const liveCfg = loadLiveCortexConfigFromEnv();
   if (liveCfg !== null) {

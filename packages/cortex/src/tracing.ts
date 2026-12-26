@@ -69,7 +69,16 @@ function scrubRecursive(value: unknown, seen: WeakSet<object>, depth: number): u
 
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) {
+    // Only bounded numeric usage counters are safe. Token strings always stay redacted.
+    if (
+      ['tokensUsed', 'inputTokens', 'outputTokens'].includes(key) &&
+      typeof item === 'number' &&
+      Number.isSafeInteger(item) &&
+      item >= 0 &&
+      item <= 10_000_000
+    ) {
+      out[key] = item;
+    } else if (SENSITIVE_KEY_PATTERN.test(key)) {
       out[key] = '[REDACTED]';
     } else {
       out[key] = scrubRecursive(item, seen, depth + 1);
@@ -172,7 +181,9 @@ export function createLangSmithCompatibleTracer(
       });
 
       try {
-        await fetchFn(endpoint, {
+        const response = await fetchFn(endpoint, {
+          signal: AbortSignal.timeout(750),
+          redirect: 'error',
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -180,6 +191,7 @@ export function createLangSmithCompatibleTracer(
           },
           body,
         });
+        await response.body?.cancel();
       } catch {
         // Telemetry failures are intentionally swallowed; enforcement remains deterministic.
       }

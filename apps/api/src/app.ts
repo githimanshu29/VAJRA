@@ -32,6 +32,7 @@ import {
   deriveDataPrincipalRef,
   InvalidAuditCursorError,
   MIN_PRINCIPAL_REF_SECRET_BYTES,
+  type GatewayQuotas,
   type ApprovalRepository,
   type ConsentRepository,
   type DeletionRepository,
@@ -108,6 +109,7 @@ import {
   createApiKeyRateLimiter,
   createApiRateLimiter,
   createConcurrencyLimiter,
+  createSharedQuotaLimiter,
   createTenantRateLimiter,
 } from './middleware/limits.js';
 
@@ -166,6 +168,7 @@ export interface SentinelCortexOptions {
     | undefined;
   readonly tracer?: CortexTracer | undefined;
   readonly budget?: Partial<CortexBudget> | undefined;
+  readonly searchLexicon?: CortexToolHandlers['searchLexicon'] | undefined;
   readonly toolHandlers?: CortexToolHandlers | undefined;
 }
 
@@ -206,6 +209,7 @@ export interface CreateAppOptions {
   readonly deletions?: DeletionRepository | undefined;
   readonly telemetry?: TelemetryRecorder | undefined;
   readonly errorReporter?: ErrorReporter | undefined;
+  readonly sharedQuotas?: Pick<GatewayQuotas, 'takeRequest'> | undefined;
   readonly rateLimitWindowMs?: number | undefined;
   readonly rateLimitMaxRequests?: number | undefined;
   readonly rateLimitTenantMaxRequests?: number | undefined;
@@ -529,8 +533,9 @@ export function createApp(options: CreateAppOptions): Express {
         logger,
         getRequestId,
       }),
-      tenantRateLimiter,
-      apiKeyRateLimiter,
+      ...(options.sharedQuotas
+        ? [createSharedQuotaLimiter(options.sharedQuotas, getRequestId)]
+        : [tenantRateLimiter, apiKeyRateLimiter]),
     );
   } else if (!allowUnauthenticatedForTests) {
     app.use('/v1', (_req: Request, res: Response) => {
@@ -1154,140 +1159,142 @@ export function createApp(options: CreateAppOptions): Express {
           reasonCode: 'consent_lookup_unavailable',
         };
       }
-      const defaultHandlers: CortexToolHandlers = {
-        searchLexicon: () => Promise.resolve([]),
-        lookupConsent: async (input) => {
-          if (consentRepository === undefined) {
-            return sanitizedState.consentSummary;
-          }
-          try {
-            return await consentRepository.lookupConsentSummary({
-              tenantId: input.tenantId,
-              dataPrincipalRef: input.dataPrincipalRef,
-              purpose: input.purpose,
-            });
-          } catch (err) {
-            logger.error(
-              {
-                requestId,
-                tenantId: input.tenantId,
-                errorName: err instanceof Error ? err.name : 'UnknownError',
-              },
-              'cortex_consent_tool_failed_closed',
-            );
-            return {
-              hasActiveConsent: false,
-              consentStatus: 'missing',
-              purpose: input.purpose,
-              source: 'structured_db',
-            };
-          }
-        },
-      };
-      const toolGateway = createCortexToolGateway({
-        tenantId: tenantIdForCortex,
-        jurisdiction: sanitizedState.jurisdiction,
-        dataPrincipalRef: sanitizedState.dataPrincipalRef,
-        registeredPurpose: sanitizedState.registeredPurpose,
-        policyVersion: decision.policyVersion,
-        activeRuleIds: decision.ruleIds,
-        maxToolCalls: cortex.budget?.maxToolCalls ?? 6,
-        handlers: cortex.toolHandlers ?? defaultHandlers,
-      });
+      if (!consentLookupFailed) {
+        const defaultHandlers: CortexToolHandlers = {
+          searchLexicon: cortex.searchLexicon ?? (() => Promise.resolve([])),
+          // All agents see the same scoped consent snapshot, including during a repository outage.
+          lookupConsent: () => Promise.resolve(sanitizedState.consentSummary),
+        };
+        const toolGateway = createCortexToolGateway({
+          tenantId: tenantIdForCortex,
+          jurisdiction: sanitizedState.jurisdiction,
+          dataPrincipalRef: sanitizedState.dataPrincipalRef,
+          registeredPurpose: sanitizedState.registeredPurpose,
+          policyVersion: decision.policyVersion,
+          activeRuleIds: decision.ruleIds,
+          maxToolCalls: cortex.budget?.maxToolCalls ?? 6,
+          handlers: cortex.toolHandlers ?? defaultHandlers,
+        });
 
-      try {
-        const guardedCortexAdapter =
-          cortex.adapters !== undefined && cortex.adapters.length > 0
-            ? createFailoverCortexAdapter({
-                adapters: cortex.adapters,
-                providerPolicy: effectiveProviderPolicy,
-                cooldownMs: cortex.cooldownMs,
-                cooldownState: cortexCooldownState,
-                onFailover: cortex.onFailover,
-              })
-            : cortex.adapter !== undefined
-              ? cortex.providerId !== undefined
-                ? createAuthorizedCortexAdapter(
-                    cortex.providerId,
-                    cortex.adapter,
-                    effectiveProviderPolicy,
-                  )
-                : cortex.adapter
-              : (() => {
-                  throw new Error('No Cortex adapter configured.');
-                })();
-        const cortexResult = await runCortexEvaluation({
-          state: sanitizedState,
-          adapter: guardedCortexAdapter,
-          toolGateway,
-          budget: cortex.budget,
-        });
-        const tightened = maxRestriction(decision.decision, [cortexResult.finalDecision]);
-        const nextRuleIds = [...decision.ruleIds];
-        if (cortexResult.failedClosed && !nextRuleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')) {
-          nextRuleIds.push('VAJRA-P4-CORTEX-FAILCLOSED-001');
-        } else if (
-          tightened !== decision.decision &&
-          !nextRuleIds.includes('VAJRA-P4-CORTEX-TIGHTENED-001')
-        ) {
-          nextRuleIds.push('VAJRA-P4-CORTEX-TIGHTENED-001');
+        try {
+          // Apply the caller's narrower choice to contextual analysis as well as chat.
+          const cortexPolicy: ProviderPolicy | null =
+            effectiveProviderPolicy === null
+              ? null
+              : {
+                  ...effectiveProviderPolicy,
+                  allowedProviders: [providerAuthz.selectedProvider],
+                  allowedFallbackProviders: [...providerAuthz.allowedFallbackProviders],
+                };
+          const guardedCortexAdapter =
+            cortex.adapters !== undefined && cortex.adapters.length > 0
+              ? createFailoverCortexAdapter({
+                  adapters: [...cortex.adapters].sort(
+                    (a, b) =>
+                      providerAuthz.authorizedOrder.indexOf(a.id) -
+                      providerAuthz.authorizedOrder.indexOf(b.id),
+                  ),
+                  providerPolicy: cortexPolicy,
+                  cooldownMs: cortex.cooldownMs,
+                  cooldownState: cortexCooldownState,
+                  onFailover: cortex.onFailover,
+                })
+              : cortex.adapter !== undefined
+                ? cortex.providerId !== undefined
+                  ? createAuthorizedCortexAdapter(cortex.providerId, cortex.adapter, cortexPolicy)
+                  : cortex.adapter
+                : (() => {
+                    throw new Error('No Cortex adapter configured.');
+                  })();
+          const cortexResult = await runCortexEvaluation({
+            enforceLocalFloor: true,
+            state: sanitizedState,
+            adapter: guardedCortexAdapter,
+            toolGateway,
+            budget: cortex.budget,
+          });
+          const tightened = maxRestriction(decision.decision, [cortexResult.finalDecision]);
+          const nextRuleIds = [...decision.ruleIds];
+          if (
+            cortexResult.failedClosed &&
+            !nextRuleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')
+          ) {
+            nextRuleIds.push('VAJRA-P4-CORTEX-FAILCLOSED-001');
+          } else if (
+            tightened !== decision.decision &&
+            !nextRuleIds.includes('VAJRA-P4-CORTEX-TIGHTENED-001')
+          ) {
+            nextRuleIds.push(
+              cortexResult.stepsUsed === 0
+                ? 'VAJRA-P4-LOCAL-RISK-001'
+                : 'VAJRA-P4-CORTEX-TIGHTENED-001',
+            );
+          }
+          decision = {
+            ...decision,
+            decision: tightened,
+            ruleIds: nextRuleIds,
+            reasonCode:
+              tightened !== decision.decision
+                ? cortexResult.failureReason !== null
+                  ? `cortex_fail_closed_${cortexResult.failureReason}`
+                  : cortexResult.stepsUsed === 0
+                    ? 'local_context_block'
+                    : 'cortex_tightened_decision'
+                : decision.reasonCode,
+          };
+          await cortex.tracer?.recordRun({
+            runName: 'sentinel.cortex.evaluate',
+            threadId: cortexResult.threadId,
+            inputs: {
+              baseDecision: sanitizedState.baseDecision,
+              entityTypes: [...new Set(sanitizedState.findingSummaries.map((f) => f.entityType))],
+              obfuscationDetected: sanitizedState.obfuscationDetected,
+              policyVersion: decision.policyVersion,
+            },
+            outputs: {
+              finalDecision: decision.decision,
+              failedClosed: cortexResult.failedClosed,
+              failureReason: cortexResult.failureReason,
+              verifiedCitationCount: cortexResult.verifiedCitationCount,
+            },
+            durationMs: cortexResult.durationMs,
+            metadata: {
+              adapterId: cortexResult.adapterId,
+              adapterVersion: cortexResult.adapterVersion,
+              stepsUsed: cortexResult.stepsUsed,
+              toolCallsUsed: cortexResult.toolCallsUsed,
+              tokensUsed: cortexResult.tokensUsed,
+              inputTokens: cortexResult.inputTokens,
+              outputTokens: cortexResult.outputTokens,
+              modelCallsUsed: cortexResult.modelCallsUsed,
+              costUsd: cortexResult.costUsd,
+              retriesUsed: cortexResult.retriesUsed,
+            },
+          });
+        } catch (err) {
+          logger.error(
+            {
+              requestId,
+              decisionId: decision.decisionId,
+              errorName: err instanceof Error ? err.name : 'UnknownError',
+            },
+            'cortex_evaluation_failed_closed',
+          );
+          const escalated = maxRestriction(decision.decision, ['REQUIRE_HUMAN_APPROVAL']);
+          decision = {
+            ...decision,
+            decision: escalated,
+            ruleIds: decision.ruleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')
+              ? decision.ruleIds
+              : [...decision.ruleIds, 'VAJRA-P4-CORTEX-FAILCLOSED-001'],
+            reasonCode: 'cortex_fail_closed_exception',
+          };
         }
-        decision = {
-          ...decision,
-          decision: tightened,
-          ruleIds: nextRuleIds,
-          reasonCode:
-            tightened !== decision.decision
-              ? cortexResult.failureReason !== null
-                ? `cortex_fail_closed_${cortexResult.failureReason}`
-                : 'cortex_tightened_decision'
-              : decision.reasonCode,
-        };
-        await cortex.tracer?.recordRun({
-          runName: 'sentinel.cortex.evaluate',
-          threadId: cortexResult.threadId,
-          inputs: {
-            baseDecision: sanitizedState.baseDecision,
-            entityTypes: [...new Set(sanitizedState.findingSummaries.map((f) => f.entityType))],
-            obfuscationDetected: sanitizedState.obfuscationDetected,
-            policyVersion: decision.policyVersion,
-          },
-          outputs: {
-            finalDecision: decision.decision,
-            failedClosed: cortexResult.failedClosed,
-            failureReason: cortexResult.failureReason,
-            verifiedCitationCount: cortexResult.verifiedCitationCount,
-          },
-          durationMs: cortexResult.durationMs,
-          metadata: {
-            adapterId: cortexResult.adapterId,
-            adapterVersion: cortexResult.adapterVersion,
-            stepsUsed: cortexResult.stepsUsed,
-            toolCallsUsed: cortexResult.toolCallsUsed,
-            tokensUsed: cortexResult.tokensUsed,
-          },
-        });
-      } catch (err) {
-        logger.error(
-          {
-            requestId,
-            decisionId: decision.decisionId,
-            errorName: err instanceof Error ? err.name : 'UnknownError',
-          },
-          'cortex_evaluation_failed_closed',
-        );
-        const escalated = maxRestriction(decision.decision, ['REQUIRE_HUMAN_APPROVAL']);
-        decision = {
-          ...decision,
-          decision: escalated,
-          ruleIds: decision.ruleIds.includes('VAJRA-P4-CORTEX-FAILCLOSED-001')
-            ? decision.ruleIds
-            : [...decision.ruleIds, 'VAJRA-P4-CORTEX-FAILCLOSED-001'],
-          reasonCode: 'cortex_fail_closed_exception',
-        };
       }
     }
 
+    res.locals['vajraDecision'] = decision.decision;
     const safeRecordDecision = async (
       status: 'processing' | 'blocked' | 'pending_approval' | 'failed',
       httpStatus?: number,

@@ -100,90 +100,93 @@ describe('P0 Cortex failover provider governance (main path + agentic_analysis)'
     return { findByPrefix: (p) => Promise.resolve(p === keyA.keyPrefix ? rec : null) };
   }
 
-  it('gives Gemini ZERO calls on both main chat path and Cortex agentic_analysis when Tenant A allows only Groq and Groq returns 429', async () => {
-    const groqFetch = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response('rate_limited', { status: 429 })),
-    );
-    const geminiFetch = vi.fn<typeof fetch>(() =>
-      Promise.resolve(makeOkJson('gemini-2.5-flash', 'should never be called')),
-    );
-    const provider = createFailoverLlmProvider({
-      providers: [
-        createOpenAiCompatibleProvider({
-          providerId: 'groq',
-          baseUrl: 'https://api.groq.com/openai/v1',
-          apiKey: 'fake_groq',
-          defaultModel: 'qwen/qwen3.8-27b',
-          fetchImpl: groqFetch,
-        }),
-        createOpenAiCompatibleProvider({
-          providerId: 'gemini',
-          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-          apiKey: 'fake_gemini',
-          defaultModel: 'gemini-2.5-flash',
-          fetchImpl: geminiFetch,
-        }),
-      ],
-      defaultProvider: 'auto',
-      cooldownMs: 0,
-      logger,
-    });
-
-    const cortexCalls: string[] = [];
-    const app = createApp({
-      logger,
-      provider,
-      providerPolicies: createInMemoryProviderPolicyRepository([
-        {
-          tenantId: TENANT_A,
-          applicationId: APP_A,
-          allowedProviders: ['groq'],
-          allowedFallbackProviders: [],
-          policyVersion: 'pol-groq-only',
-          enabled: true,
-        },
-      ]),
-      auth: { repository: makeAuthRepo() },
-      cortex: {
-        adapters: [
-          { id: 'groq', adapter: makeCortexStub('groq', 'rate_limit', cortexCalls) },
-          { id: 'gemini', adapter: makeCortexStub('gemini', 'ok', cortexCalls) },
+  it.each([false, true])(
+    'keeps Gemini out when forbidden by tenant or caller (tenant allows fallback %s)',
+    async (tenantAllowsFallback) => {
+      const groqFetch = vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response('rate_limited', { status: 429 })),
+      );
+      const geminiFetch = vi.fn<typeof fetch>(() =>
+        Promise.resolve(makeOkJson('gemini-2.5-flash', 'should never be called')),
+      );
+      const provider = createFailoverLlmProvider({
+        providers: [
+          createOpenAiCompatibleProvider({
+            providerId: 'groq',
+            baseUrl: 'https://api.groq.com/openai/v1',
+            apiKey: 'fake_groq',
+            defaultModel: 'qwen/qwen3.8-27b',
+            fetchImpl: groqFetch,
+          }),
+          createOpenAiCompatibleProvider({
+            providerId: 'gemini',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+            apiKey: 'fake_gemini',
+            defaultModel: 'gemini-2.5-flash',
+            fetchImpl: geminiFetch,
+          }),
         ],
-        cooldownMs: 60_000,
-      },
-    });
-
-    // 1. Trigger agentic_analysis via obfuscated PAN -> Groq 429 -> fails closed (202), ZERO Gemini calls!
-    const obfPan = Array.from('ABCPZ1234K').join('\u200B');
-    const agentRes = await request(app)
-      .post('/v1/chat/completions')
-      .set('authorization', `Bearer ${keyA.plaintextKey}`)
-      .send({
-        model: 'auto',
-        messages: [{ role: 'user', content: `Verify ${obfPan} please.` }],
-        metadata: { purpose: 'kyc_support' },
+        defaultProvider: 'auto',
+        cooldownMs: 0,
+        logger,
       });
 
-    expect(agentRes.status).toBe(202);
-    expect(agentRes.body.ruleIds).toContain('VAJRA-P4-CORTEX-FAILCLOSED-001');
-    expect(cortexCalls.length).toBeGreaterThan(0);
-    expect(cortexCalls).not.toContain('gemini');
-    expect(groqFetch).toHaveBeenCalledTimes(0);
-    expect(geminiFetch).toHaveBeenCalledTimes(0);
-
-    // 2. Main chat path -> Groq 429 -> fails closed (502/503), ZERO Gemini calls!
-    const chatRes = await request(app)
-      .post('/v1/chat/completions')
-      .set('authorization', `Bearer ${keyA.plaintextKey}`)
-      .send({
-        model: 'auto',
-        messages: [{ role: 'user', content: 'Clean prompt without PII.' }],
-        metadata: { purpose: 'kyc_support', allowProviderFallback: true },
+      const cortexCalls: string[] = [];
+      const app = createApp({
+        logger,
+        provider,
+        providerPolicies: createInMemoryProviderPolicyRepository([
+          {
+            tenantId: TENANT_A,
+            applicationId: APP_A,
+            allowedProviders: ['groq'],
+            allowedFallbackProviders: tenantAllowsFallback ? ['gemini'] : [],
+            policyVersion: 'pol-groq-only',
+            enabled: true,
+          },
+        ]),
+        auth: { repository: makeAuthRepo() },
+        cortex: {
+          adapters: [
+            { id: 'groq', adapter: makeCortexStub('groq', 'rate_limit', cortexCalls) },
+            { id: 'gemini', adapter: makeCortexStub('gemini', 'ok', cortexCalls) },
+          ],
+          cooldownMs: 60_000,
+        },
       });
-    expect(chatRes.status).toBeGreaterThanOrEqual(500);
-    expect(groqFetch).toHaveBeenCalledTimes(1);
-    expect(geminiFetch).toHaveBeenCalledTimes(0);
-  });
+
+      // 1. Trigger agentic_analysis via obfuscated PAN -> Groq 429 -> fails closed (202), ZERO Gemini calls!
+      const obfPan = Array.from('ABCPZ1234K').join('\u200B');
+      const agentRes = await request(app)
+        .post('/v1/chat/completions')
+        .set('authorization', `Bearer ${keyA.plaintextKey}`)
+        .send({
+          model: 'auto',
+          messages: [{ role: 'user', content: `Verify ${obfPan} please.` }],
+          metadata: { purpose: 'kyc_support', allowProviderFallback: false },
+        });
+
+      expect(agentRes.status).toBe(202);
+      expect(agentRes.body.ruleIds).toContain('VAJRA-P4-CORTEX-FAILCLOSED-001');
+      expect(cortexCalls.length).toBeGreaterThan(0);
+      expect(cortexCalls).not.toContain('gemini');
+      expect(groqFetch).toHaveBeenCalledTimes(0);
+      expect(geminiFetch).toHaveBeenCalledTimes(0);
+
+      // 2. Main chat path -> Groq 429 -> fails closed (502/503), ZERO Gemini calls!
+      const chatRes = await request(app)
+        .post('/v1/chat/completions')
+        .set('authorization', `Bearer ${keyA.plaintextKey}`)
+        .send({
+          model: 'auto',
+          messages: [{ role: 'user', content: 'Clean prompt without PII.' }],
+          metadata: { purpose: 'kyc_support', allowProviderFallback: !tenantAllowsFallback },
+        });
+      expect(chatRes.status).toBeGreaterThanOrEqual(500);
+      expect(groqFetch).toHaveBeenCalledTimes(1);
+      expect(geminiFetch).toHaveBeenCalledTimes(0);
+    },
+  );
 
   it('allows authorized fallback provider even after primary enters cooldown (fixes shifted-index role bug)', async () => {
     const policy: ProviderPolicy = {

@@ -51,6 +51,8 @@ export function createLedgerRootSigner(options: {
     throw new Error('Ledger signing keyId must be non-empty.');
   }
   const keyObject = crypto.createPrivateKey(options.privateKeyPem);
+  if (keyObject.asymmetricKeyType !== 'ed25519')
+    throw new Error('Ledger signing requires Ed25519.');
   return {
     keyId: options.keyId,
     sign(payload: LedgerAnchorSigningPayload): string {
@@ -68,8 +70,12 @@ export function createLedgerRootVerifier(options: {
 }): LedgerRootVerifier {
   const keys = new Map<string, crypto.KeyObject>();
   for (const [keyId, pem] of Object.entries(options.publicKeysByKeyId)) {
-    keys.set(keyId, crypto.createPublicKey(pem));
+    const key = crypto.createPublicKey(pem);
+    if (key.asymmetricKeyType !== 'ed25519')
+      throw new Error('Ledger verification requires Ed25519.');
+    keys.set(keyId, key);
   }
+  if (!keys.size) throw new Error('Ledger verification requires a nonempty keyring.');
   return {
     hasKey(keyId: string): boolean {
       return keys.has(keyId);

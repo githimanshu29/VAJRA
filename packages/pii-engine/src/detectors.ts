@@ -15,7 +15,7 @@ import {
   isValidPan,
 } from './validators.js';
 
-export const PII_ENGINE_VERSION = '0.7.0';
+export const PII_ENGINE_VERSION = '0.7.1';
 
 const UUID_PREFIX_BEFORE_NODE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-$/i;
 

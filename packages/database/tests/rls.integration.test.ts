@@ -4,6 +4,8 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bootstrapDatabase,
+  createPostgresQuotas,
+  DATABASE_MIGRATIONS,
   MigrationChecksumMismatchError,
   readPhase1SqlFile,
   withClearedTenantTransaction,
@@ -47,6 +49,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
   let adminPool: pg.Pool;
   let migrationPool: pg.Pool;
   let appPool: pg.Pool;
+  let appPasswordForQuotas: string;
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer(PGVECTOR_IMAGE).start();
@@ -55,6 +58,7 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     const migrationPassword = crypto.randomBytes(16).toString('hex');
     const appPassword = crypto.randomBytes(16).toString('hex');
 
+    appPasswordForQuotas = appPassword;
     adminPool = new Pool({ connectionString: baseUri, max: 2 });
     cleanupTasks.push(() => adminPool.end());
 
@@ -477,10 +481,58 @@ describe('PostgreSQL Phase 1 RLS isolation matrix (Testcontainers + pgvector)', 
     expect(missing.rows).toEqual([]);
   });
 
+  it('shares atomic limits across independent gateway pools and resumes after a cooldown', async () => {
+    const other = new Pool({
+      connectionString: buildRoleUri(
+        container.getConnectionUri(),
+        'app_runtime',
+        appPasswordForQuotas,
+      ),
+      max: 4,
+    });
+    try {
+      const config = { windowMs: 60000, tenantLimit: 11, keyLimit: 7, providerRpm: { groq: 8 } };
+      const a = createPostgresQuotas(appPool, config),
+        b = createPostgresQuotas(other, config);
+      expect(await a.ready()).toBe(true);
+      expect(await createPostgresQuotas(adminPool, config).ready()).toBe(false);
+      const calls = await Promise.all(
+        Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).takeRequest(TENANT_A, KEY_A)),
+      );
+      expect(calls.filter((x) => x === null)).toHaveLength(7);
+      expect(calls.filter((x) => x?.scope === 'key')).toHaveLength(33);
+      const second = await Promise.all(
+        Array.from({ length: 7 }, () => a.takeRequest(TENANT_A, 'another-key')),
+      );
+      expect(second.filter((x) => x?.scope === 'tenant')).toHaveLength(3);
+      expect(await b.takeRequest(TENANT_B, KEY_B)).toBeNull();
+      const attempts = await Promise.all(
+        Array.from({ length: 32 }, (_, i) => (i % 2 ? a : b).takeProvider('groq')),
+      );
+      expect(attempts.filter((n) => n === 0)).toHaveLength(8);
+      await a.pauseProvider('gemini', 60000);
+      await b.pauseProvider('gemini', 10);
+      expect(await b.takeProvider('gemini')).toBeGreaterThan(1000);
+      await adminPool.query(
+        "UPDATE public.vajra_quota_windows SET expires_at=now(),paused_until=now() WHERE bucket LIKE 'provider:%'",
+      );
+      expect(await a.takeProvider('groq')).toBe(0);
+      expect(await b.takeProvider('gemini')).toBe(0);
+      await expect(appPool.query('SELECT * FROM public.vajra_quota_windows')).rejects.toMatchObject(
+        { code: '42501' },
+      );
+      await expect(
+        appPool.query('UPDATE public.vajra_quota_windows SET used=0'),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await other.end();
+    }
+  });
+
   it('keeps bootstrapDatabase repeatable, rejects altered checksums, and hides tracking table from app_runtime', async () => {
     const secondRun = await bootstrapDatabase({ adminPool, migrationPool });
     expect(secondRun.applied).toEqual([]);
-    expect(secondRun.skipped).toHaveLength(22);
+    expect(secondRun.skipped).toHaveLength(DATABASE_MIGRATIONS.length);
 
     await expect(
       bootstrapDatabase({

@@ -72,9 +72,18 @@ export function resolveApprovalKeyConfig(
         'APPROVAL_PUBLIC_KEYS_JSON must be a non-empty JSON object mapping key IDs to Ed25519 SPKI PEM strings.',
       );
     }
-    const normalizedMap: Record<string, string> = {};
-    for (const [kid, pem] of Object.entries(validated.data)) {
-      normalizedMap[kid] = normalizePem(pem);
+    const normalizedMap = Object.fromEntries(
+      Object.entries(validated.data).map(([kid, pem]) => [kid, normalizePem(pem)]),
+    );
+    if (derivedPublicKeyEntry) {
+      const configured = normalizedMap[derivedPublicKeyEntry.kid];
+      if (
+        !configured ||
+        !crypto
+          .createPublicKey(configured)
+          .equals(crypto.createPublicKey(derivedPublicKeyEntry.pem))
+      )
+        throw new Error('Active approval signing key must match its verifier keyring entry.');
     }
     verifier = createApprovalTokenVerifier({ publicKeysByKid: normalizedMap });
   } else if (derivedPublicKeyEntry !== undefined) {
